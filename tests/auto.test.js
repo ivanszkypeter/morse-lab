@@ -2,7 +2,7 @@
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const core=html.split('// CORE_START')[1].split('// CORE_END')[0];
-const {autoDecode,codes}=new Function(core+';return {autoDecode,codes};')();
+const {autoDecode,codes,LiveDecoder}=new Function(core+';return {autoDecode,codes,LiveDecoder};')();
 const morse=Object.fromEntries(Object.entries(codes).map(([k,v])=>[v,k]));
 let seed=1;const rnd=()=>(seed=(seed*48271)%2147483647)/2147483647-.5;
 function synth(text,{unit,freq,amp=.3,noise=0,letter=3,word=7,jitter=0,lead=.4}){
@@ -52,6 +52,21 @@ for(const [name,text,o] of cases){
   const times=[[2.3,3.1],[3.4,3.55],[3.75,3.9],[4.1,4.25],[6.3,6.5],[6.85,7.6],[10.4,10.6],[10.8,11.2],[11.65,11.85],[12.2,12.4],[14.7,14.9],[15.25,15.5],[16.4,16.9],[17.35,17.55],[19.2,20.05]];
   const x=Float32Array.from({length:21*16000},(_,i)=>times.some(([a,b])=>i>=a*16000&&i<b*16000)?.3*Math.sin(2*Math.PI*610*i/16000):0);
   const r=autoDecode(x,true),got=r&&r.text.trim();if(got!=='BALINT'){failed++;console.log('FAIL uneven hand keying',JSON.stringify(got));}else console.log('ok   uneven hand keying');
+}
+// Live: audio arrives in small blocks and the letter must be there right after it was keyed.
+for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other tone and speed',{unit:.1,freq:800}]]){
+  const x=synth('SZIA BALINT',{...o,lead:1}),live=new LiveDecoder();let got='',firstAt=null;
+  const full=new Float32Array(x.length+3*16000);full.set(x);
+  for(let i=0;i<full.length;i+=683){const r=live.push(full.subarray(i,i+683));got=r.text.trim();if(firstAt===null&&got)firstAt=(i+683)/16000;}
+  // 'S' is three dots and two gaps (5 units) after a 1 s lead, then it needs the letter pause.
+  const due=1+o.unit*5+Math.max(.5,o.unit*3)+(o.freq===610?0:4);
+  const ok=got==='SZIA BALINT'&&firstAt<due;if(!ok){failed++;console.log('FAIL',name,JSON.stringify({got,firstAt,due}));}else console.log('ok  ',name,'first letter at',firstAt.toFixed(2),'s');
+}
+{
+  const live=new LiveDecoder(),x=synth('K',{unit:.18,freq:610,lead:.5});let seen=[];
+  for(let i=0;i<x.length;i+=683){const r=live.push(x.subarray(i,i+683));if(r.code&&seen[seen.length-1]!==r.code)seen.push(r.code);}
+  // Each beep shows up as soon as it ends: dash, then dash dot, then dash dot dash.
+  const ok=JSON.stringify(seen)==='["-","-.","-.-"]';if(!ok){failed++;console.log('FAIL live symbols',JSON.stringify(seen));}else console.log('ok   live symbols appear one by one');
 }
 for(const [name,x] of [['silence',new Float32Array(48000)],['white noise',Float32Array.from({length:48000},()=>rnd()*.3)]]){
   const r=autoDecode(x,true);if(r){failed++;console.log('FAIL',name,JSON.stringify(r.text));}else console.log('ok  ',name);
