@@ -24,11 +24,34 @@ const cases=[
   ['dots only',"HESSE",{unit:.12,freq:600}],
   ['one word, slow letters',"SOS",{unit:.15,freq:610,letter:6}],
 ];
+// A buzzer like the toy: many harmonics, mains hum, and loud wavering voices around the keying.
+function toy(text,o){
+  const key=synth(text,{unit:o.unit,freq:610,amp:1,lead:2.5});
+  const x=new Float32Array(key.length);let on=0;
+  for(let i=0;i<x.length;i++){
+    if(i%32===0){let m=0;for(let j=i;j<Math.min(i+32,x.length);j++)m=Math.max(m,Math.abs(key[j]));on=m>.3?1:0;}
+    const t=i/16000;let v=.012*Math.sin(2*Math.PI*250*t)+.002*rnd();
+    if(on)for(const[h,a]of[[2,.01],[3,.04],[4,.015],[6,.012],[10,.02],[12,.03]])v+=a*Math.sin(2*Math.PI*204*h*t);
+    if(t<1.5||i>x.length-24000){const f=300+90*Math.sin(2*Math.PI*3*t);const ph=2*Math.PI*(300*t-90/(2*Math.PI*3)*Math.cos(2*Math.PI*3*t));for(let h=1;h<9;h++)v+=.25/h*Math.sin(h*ph);}
+    x[i]=v;
+  }
+  return x;
+}
 let failed=0;
+for(const [name,unit] of [['toy buzzer with voices',.2],['fast toy buzzer',.1]]){
+  const r=autoDecode(toy(msg,{unit}),true),got=r?r.text.trim():null;
+  if(got!==msg){failed++;console.log('FAIL',name,JSON.stringify({got,unit:r&&r.unit,freq:r&&r.freq}));}else console.log('ok  ',name);
+}
 for(const [name,text,o] of cases){
   const r=autoDecode(synth(text,o),true),got=r?r.text.trim():null;
   const ok=got===text;if(!ok)failed++;
   console.log(ok?'ok  ':'FAIL',name,ok?'':JSON.stringify({got,want:text,unit:r&&r.unit,freq:r&&r.freq}));
+}
+// Hand keying as recorded from a child: pauses inside a letter stretch to .45 s, between letters .9-2.8 s.
+{
+  const times=[[2.3,3.1],[3.4,3.55],[3.75,3.9],[4.1,4.25],[6.3,6.5],[6.85,7.6],[10.4,10.6],[10.8,11.2],[11.65,11.85],[12.2,12.4],[14.7,14.9],[15.25,15.5],[16.4,16.9],[17.35,17.55],[19.2,20.05]];
+  const x=Float32Array.from({length:21*16000},(_,i)=>times.some(([a,b])=>i>=a*16000&&i<b*16000)?.3*Math.sin(2*Math.PI*610*i/16000):0);
+  const r=autoDecode(x,true),got=r&&r.text.trim();if(got!=='BALINT'){failed++;console.log('FAIL uneven hand keying',JSON.stringify(got));}else console.log('ok   uneven hand keying');
 }
 for(const [name,x] of [['silence',new Float32Array(48000)],['white noise',Float32Array.from({length:48000},()=>rnd()*.3)]]){
   const r=autoDecode(x,true);if(r){failed++;console.log('FAIL',name,JSON.stringify(r.text));}else console.log('ok  ',name);
