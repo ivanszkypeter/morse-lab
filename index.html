@@ -32,7 +32,7 @@ const up=lo+(hi-lo)*.4,down=lo+(hi-lo)*.3;let runs=[],on=false,len=0;for(const a
 const clean=[];for(const[state,count]of runs){const last=clean[clean.length-1];if(last&&(count<5||last[0]===state))last[1]+=count;else clean.push([state,count]);}
 return{threshold:up,runs:clean.map(([state,count])=>[state,count*hop/SR])};}
 // Contact clicks are far shorter than the other signals of the same recording.
-function declick(runs){const ons=runs.filter(r=>r[0]).map(r=>r[1]),least=rank(ons,.5)*.25,out=[];for(const[state,d]of runs){const next=state&&d<least?false:state,prev=out[out.length-1];if(prev&&prev[0]===next)prev[1]+=d;else out.push([next,d]);}return out;}
+function declick(runs){const ons=runs.filter(r=>r[0]).map(r=>r[1]),least=Math.max(rank(ons,.5)*.25,rank(ons,.25)>=.1?.06:0),out=[];for(const[state,d]of runs){const next=state&&d<least?false:state,prev=out[out.length-1];if(prev&&prev[0]===next)prev[1]+=d;else out.push([next,d]);}return out;}
 // The first clear jump in pause lengths separates "inside a letter" from "between letters": hand keying is rarely exact.
 function letterPause(runs,unit){const gaps=runs.slice(1,-1).filter(r=>!r[0]).map(r=>r[1]).sort((a,b)=>a-b);for(let i=1;i<gaps.length;i++)if(gaps[i]>=unit*2&&gaps[i-1]<=unit*3.5&&gaps[i]/gaps[i-1]>=1.5)return Math.sqrt(gaps[i]*gaps[i-1]);return unit*2;}
 function dotLength(runs){const ons=runs.filter(r=>r[0]).map(r=>r[1]);let a=Math.log(Math.min(...ons)),b=Math.log(Math.max(...ons));for(let k=0;k<12;k++){const low=[],high=[];for(const d of ons){const v=Math.log(d);(Math.abs(v-a)<=Math.abs(v-b)?low:high).push(v);}if(low.length)a=low.reduce((p,v)=>p+v,0)/low.length;if(high.length)b=high.reduce((p,v)=>p+v,0)/high.length;}
@@ -45,7 +45,11 @@ if(at)return Math.max(at,unit*4);return rank(long,.5)<unit*5?unit*5:long[long.le
 function autoDecode(audio,final){if(audio.length<2048)return null;const x=highpass(audio),tones=findSignature(x);if(!tones||!tones.length)return null;const freq=Math.round(tones[0]);let n=384,m=measure(x,tones,n);if(!m||!m.runs.some(r=>r[0]))return null;m.runs=declick(m.runs);let unit=dotLength(m.runs);
 const read=readRuns(m.runs,unit,final),tail=m.runs[m.runs.length-1];
 return{...read,freq,tones,unit,threshold:m.threshold,silence:tail[0]?0:tail[1],on:tail[0]};}
-function readRuns(runs,unit,final){const letter=letterPause(runs,unit),word=wordPause(runs,unit,letter);let text='',code='',last='',started=false;const close=()=>{if(!code)return;last=codes[code]||'?';text+=last;code='';};
+// A machine keys every signal as exactly one or three units; a child does not.
+function steady(runs,unit){const ons=runs.filter(r=>r[0]).map(r=>r[1]);return ons.length>=4&&ons.every(d=>Math.abs(d/(unit*(d>=unit*2?3:1))-1)<.15);}
+// Uneven hand keying at the toy's pace gets fixed, generous pauses: under .7 s stays inside a letter, 4 s makes a space.
+const byHand=(runs,unit)=>unit>=.12&&unit<=.4&&!steady(runs,unit);
+function readRuns(runs,measured,final){const hand=byHand(runs,measured),unit=hand?Math.min(.18,Math.max(.14,measured)):measured,letter=hand?.7:letterPause(runs,unit),word=hand?4:wordPause(runs,unit,letter);let text='',code='',last='',started=false;const close=()=>{if(!code)return;last=codes[code]||'?';text+=last;code='';};
 for(const[on,d]of runs){if(on){code+=d>=unit*2?'-':'.';started=true;}else if(started&&d>=letter){close();if(d>=word&&!text.endsWith(' '))text+=' ';}}
 const tail=runs[runs.length-1];if(final||(tail&&!tail[0]&&tail[1]>=letter))close();return{text,code,last,word};}
 // The toy's buzzer (many harmonics of about 204 Hz), so the very first beep is already understood.

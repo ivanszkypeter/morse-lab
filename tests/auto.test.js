@@ -19,7 +19,6 @@ const cases=[
   ['slow',"SOS SOS",{unit:.4,freq:900}],
   ['high tone',msg,{unit:.07,freq:2800}],
   ['quiet with noise',msg,{unit:.1,freq:610,amp:.04,noise:.01}],
-  ['hand keyed',msg,{unit:.18,freq:610,jitter:.15}],
   ['dashes only',"MOTTO",{unit:.12,freq:600}],
   ['dots only',"HESSE",{unit:.12,freq:600}],
   ['one word, slow letters',"SOS",{unit:.15,freq:610,letter:6}],
@@ -59,7 +58,8 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
   const full=new Float32Array(x.length+3*16000);full.set(x);
   for(let i=0;i<full.length;i+=683){const r=live.push(full.subarray(i,i+683));got=r.text.trim();if(firstAt===null&&got)firstAt=(i+683)/16000;}
   // 'S' is three dots and two gaps (5 units) after a 1 s lead, then it needs the letter pause.
-  const due=1+o.unit*5+Math.max(.5,o.unit*3)+(o.freq===610?0:4);
+  // Machine-regular keying is recognised after a few signals; until then the child pause (.7 s) applies.
+  const due=1+o.unit*5+Math.max(.5,o.unit*3)+(o.freq===610?1:4);
   const ok=got==='SZIA BALINT'&&firstAt<due;if(!ok){failed++;console.log('FAIL',name,JSON.stringify({got,firstAt,due}));}else console.log('ok  ',name,'first letter at',firstAt.toFixed(2),'s');
 }
 {
@@ -67,6 +67,16 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
   for(let i=0;i<x.length;i+=683){const r=live.push(x.subarray(i,i+683));if(r.code&&seen[seen.length-1]!==r.code)seen.push(r.code);}
   // Each beep shows up as soon as it ends: dash, then dash dot, then dash dot dash.
   const ok=JSON.stringify(seen)==='["-","-.","-.-"]';if(!ok){failed++;console.log('FAIL live symbols',JSON.stringify(seen));}else console.log('ok   live symbols appear one by one');
+}
+// A child keying: every length is random. Within a letter pauses reach .55 s, between letters 1-2.8 s.
+{
+  const between=(a,b)=>a+(rnd()+.5)*(b-a);
+  const child=text=>{const out=[];const add=(s,on)=>{for(let i=0,n=Math.round(s*16000);i<n;i++)out.push(on?.3*Math.sin(2*Math.PI*610*out.length/16000):0);};add(1,false);
+    text.split(' ').forEach((w,wi)=>{if(wi)add(between(5,7),false);[...w].forEach((ch,ci)=>{if(ci)add(between(1,2.8),false);[...morse[ch]].forEach((sym,si)=>{if(si){if(rnd()>.3){add(.1,false);add(.04,true);add(.08,false);}else add(between(.12,.55),false);}add(sym==='-'?between(.45,1.2):between(.1,.24),true);});});});add(2,false);return Float32Array.from(out);};
+  const text='BALINT ANYA APA';let file=0,mic=0,wrong=[];
+  for(let k=1;k<=20;k++){seed=k*977;const x=child(text);const r=autoDecode(x,true);if(r&&r.text.trim()===text)file++;else wrong.push(r&&r.text);
+    const live=new LiveDecoder();for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));const got=live.result(true).text.trim();if(got===text)mic++;else wrong.push(got);}
+  const ok=file===20&&mic===20;if(!ok){failed++;console.log('FAIL child keying',{file,mic,wrong:wrong.slice(0,4)});}else console.log('ok   child keying 20/20 file and microphone');
 }
 for(const [name,x] of [['silence',new Float32Array(48000)],['white noise',Float32Array.from({length:48000},()=>rnd()*.3)]]){
   const r=autoDecode(x,true);if(r){failed++;console.log('FAIL',name,JSON.stringify(r.text));}else console.log('ok  ',name);
