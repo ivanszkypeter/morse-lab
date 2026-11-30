@@ -1,0 +1,33 @@
+name: Deploy Morse to NAS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: morse-nas-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, nas, morse]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Copy the page
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s index.html
+          destination=/volume1/docker/webhosting/sites/morse
+          install -d -m 0775 "$destination"
+          install -m 0644 index.html "$destination/index.html.new"
+          mv -f "$destination/index.html.new" "$destination/index.html"
+
+      - name: Verify the served page
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 15 -H 'Host: morse.ivanszky.hu' http://192.168.2.166/ | cmp - index.html
