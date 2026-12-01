@@ -42,13 +42,17 @@ See the [original manufacturer instructions, project #347](https://www.elenco.co
 
 Photo-based reconstruction of the physical build, with component positions and snap connections.
 
-### Interactive 3D model
+### Color-coded 3D reconstruction
 
-[**Open the 3D model in GitHub's native viewer**](docs/assets/telegraph.stl) — rotate, pan and zoom directly on GitHub.
+![Color-coded Boffin #347 3D assembly with component legend](docs/assets/assembly-3d.svg)
+
+[**Download the interactive color 3D viewer (HTML)**](docs/assets/viewer.html) — save the file locally and open it in a browser. Rotate, zoom, and select individual components to highlight them. The viewer is self-contained and does not require network access.
+
+[Monochrome STL geometry (GitHub native viewer)](docs/assets/telegraph.stl) remains available as a secondary export.
 
 [Structured hardware data (JSON)](docs/assets/project.json) · [Assembly drawing (SVG)](docs/assets/assembly.svg)
 
-The STL is an approximate, monochrome geometric reconstruction of the photographed assembly, not a dimensionally accurate scan or manufacturing model. It uses an assumed grid pitch and simplified component geometry.
+Both representations are approximate geometric reconstructions of the photographed assembly, not dimensionally accurate scans or manufacturing models. The color viewer uses simplified geometry and an assumed grid pitch.
 
 ## Software: browser-based Morse decoder
 
