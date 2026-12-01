@@ -121,12 +121,16 @@ function findSignature(x){const step=Math.max(512,Math.floor(x.length/900)),all=
 let best=[];for(const a of loud){const like=loud.filter(b=>{let dot=0;for(let k=12;k<256;k++)dot+=a[k]*b[k];return dot>.85;});if(like.length>best.length)best=like;}if(best.length<3)return null;
 const mean=new Float32Array(256);for(const m of best)for(let k=0;k<256;k++)mean[k]+=m[k];const top=Math.max(...mean),peaks=[];for(let k=13;k<255;k++)if(mean[k]>=top*.2&&mean[k]>=mean[k-1]&&mean[k]>mean[k+1]){const d=.5*(mean[k-1]-mean[k+1])/(mean[k-1]-2*mean[k]+mean[k+1]);peaks.push([mean[k],(k+d)*SR/512]);}
 return peaks.sort((a,b)=>b[0]-a[0]).slice(0,8).map(p=>p[1]);}
-function measure(x,tones,n){const hop=80,w=hann(n),pad=new Float32Array(x.length+n);pad.set(x,n/2);let sum=0;for(const v of w)sum+=v;const level=[],purity=[];
-for(let i=0;i<x.length;i+=hop){let tone=0,total=0;for(const f of tones)tone+=toneAt(pad,i,n,f,w)**2/2;for(let j=0;j<n;j++)total+=w[j]*pad[i+j]*pad[i+j];total/=sum;level.push(Math.sqrt(2*tone));purity.push(total>0?tone/total:0);}
+// A bad contact crackles: the tone smears but stays just as loud. In a quiet room, a loud stretch that
+// sounds like the telegraph for part of the time is one signal from end to end.
+const LOUD=.65,SHOCK=1.8,QUIET=.2,CRACKLE=12;
+function holdRasp(level,body,up){const ref=rank(body.filter((v,i)=>level[i]>=up),.5);if(!ref||rank(body,.15)>=ref*QUIET)return;for(let i=0;i<body.length;){let j=i,clean=0,smeared=0;while(j<body.length&&body[j]>=ref*LOUD&&body[j]<=ref*SHOCK){if(level[j]>=up)clean++;if(!level[j])smeared++;j++;}if(smeared>=CRACKLE&&clean>=8&&clean>=(j-i)*.1)for(let k=i;k<j;k++)if(!level[k])level[k]=up;i=j+1;}}
+function measure(x,tones,n){const hop=80,w=hann(n),pad=new Float32Array(x.length+n);pad.set(x,n/2);let sum=0;for(const v of w)sum+=v;const level=[],purity=[],body=[];
+for(let i=0;i<x.length;i+=hop){let tone=0,total=0;for(const f of tones)tone+=toneAt(pad,i,n,f,w)**2/2;for(let j=0;j<n;j++)total+=w[j]*pad[i+j]*pad[i+j];total/=sum;level.push(Math.sqrt(2*tone));purity.push(total>0?tone/total:0);body.push(Math.sqrt(total));}
 // Only sound made mostly of the telegraph's own frequencies counts.
 for(let k=0;k<level.length;k++)if(purity[k]<.4)level[k]=0;
 const hi=rank(level,.99),lo=rank(level,.2);if(hi<.002||hi<lo*3)return null;
-const up=lo+(hi-lo)*.4,down=lo+(hi-lo)*.3;let runs=[],on=false,len=0;for(const a of level){const next=on?a>=down:a>=up;if(next!==on){runs.push([on,len]);on=next;len=0;}len++;}runs.push([on,len]);
+const up=lo+(hi-lo)*.4,down=lo+(hi-lo)*.3;holdRasp(level,body,up);let runs=[],on=false,len=0;for(const a of level){const next=on?a>=down:a>=up;if(next!==on){runs.push([on,len]);on=next;len=0;}len++;}runs.push([on,len]);
 // Clicks and dropouts under 25 ms are not signals.
 const clean=[];for(const[state,count]of runs){const last=clean[clean.length-1];if(last&&(count<5||last[0]===state))last[1]+=count;else clean.push([state,count]);}
 return{threshold:up,runs:clean.map(([state,count])=>[state,count*hop/SR])};}
@@ -154,19 +158,22 @@ function readRuns(runs,measured,final){const hand=byHand(runs,measured),unit=han
 for(const[on,d]of runs){if(on){code+=d>=unit*2?'-':'.';started=true;}else if(started&&d>=letter){close();if(d>=word&&!text.endsWith(' '))text+=' ';}}
 const tail=runs[runs.length-1];if(final||(tail&&!tail[0]&&tail[1]>=letter))close();return{text,code,last,word};}
 // The toy's buzzer (many harmonics of about 204 Hz), so the very first beep is already understood.
-const TOY_TONES=[608,2436,2029,2231,2637,1624,2841,1826],TOY_UNIT=.18;
+const TOY_TONES=[608,2436,2029,2231,2637,1624,2841,1826],TOY_SHIFTED=[609,3248,3045,3451,2639,2842,3654,3857],TOY_UNIT=.18;
 // Until both dots and dashes have been heard, assume the toy's pace.
 function liveDot(runs){const ons=runs.filter(r=>r[0]).map(r=>r[1]);if(!ons.length)return TOY_UNIT;const low=Math.min(...ons),high=Math.max(...ons);if(ons.length>=3&&high/low>=2)return dotLength(runs);const mid=rank(ons,.5);return mid>=TOY_UNIT*2.2?mid/3:Math.max(mid,Math.min(TOY_UNIT,mid*1.4));}
 class LiveDecoder{
 constructor(){this.tones=TOY_TONES;this.w=hann(384);this.recent=[];this.clear();}
 clear(){this.runs=[];this.done='';this.restart();}
-restart(){this.filter=[[0,0,0,0],[0,0,0,0]];this.buf=[];this.on=false;this.count=0;this.same=0;this.peak=0;this.level=0;this.seen=0;this.checked=0;}
+restart(){this.filter=[[0,0,0,0],[0,0,0,0]];this.buf=[];this.on=false;this.count=0;this.same=0;this.peak=0;this.level=0;this.body=0;this.floor=Infinity;this.held=0;this.seen=0;this.checked=0;}
 highpass(v){const w=2*Math.PI*380/SR,al=Math.sin(w)/1.414,c=Math.cos(w),a0=1+al,b0=(1+c)/2/a0,b1=-(1+c)/a0,a1=-2*c/a0,a2=(1-al)/a0;for(const z of this.filter){const y=b0*v+b1*z[0]+b0*z[1]-a1*z[2]-a2*z[3];z[1]=z[0];z[0]=v;z[3]=z[2];z[2]=y;v=y;}return v;}
 // Every 5 ms: is the telegraph sounding?
-step(){const x=this.buf,at=x.length-384,w=this.w;let tone=0,total=0,sum=0;for(const f of this.tones)tone+=toneAt(x,at,384,f,w)**2/2;for(let j=0;j<384;j++){total+=w[j]*x[at+j]*x[at+j];sum+=w[j];}total/=sum;
+step(){const x=this.buf,at=x.length-384,w=this.w;let total=0,sum=0;const power=set=>{let p=0;for(const f of set)p+=toneAt(x,at,384,f,w)**2/2;return p;};let tone=power(this.tones);for(let j=0;j<384;j++){total+=w[j]*x[at+j]*x[at+j];sum+=w[j];}total/=sum;
+if(this.tones===TOY_TONES&&!(tone/total>=.4))tone=power(TOY_SHIFTED);
 const level=total>0&&tone/total>=.4?Math.sqrt(2*tone):0;this.level=level;this.peak=Math.max(level,this.peak*.9998);
-const next=level>=Math.max(.004,this.peak*(this.on?.3:.4));this.count++;
-if(next!==this.on){if(++this.same>=5){this.add(this.on,(this.count-this.same)*.005);this.on=next;this.count=this.same;this.same=0;}}else this.same=0;}
+const rms=Math.sqrt(total),heard=level>=Math.max(.004,this.peak*(this.on?.3:.4));this.floor=Math.min(rms,this.floor*1.0005+1e-7);if(heard)this.body=this.body?this.body*.95+rms*.05:rms;
+// A crackling beep keeps going while it stays as loud, if the room is otherwise quiet.
+const rasp=this.on&&!level&&this.floor<this.body*QUIET&&rms>=this.body*LOUD&&rms<=this.body*SHOCK,next=heard||rasp;this.count++;if(rasp&&!heard)this.held++;
+if(next!==this.on){if(++this.same>=5){const back=this.on&&this.held<CRACKLE?Math.min(this.held,this.count-this.same-5):0;this.add(this.on,(this.count-this.same-back)*.005);this.on=next;this.count=this.same+back;this.same=0;this.held=0;}}else this.same=0;}
 add(on,d){if(!on&&!this.runs.length)return;const prev=this.runs[this.runs.length-1];if(prev&&prev[0]===on)prev[1]+=d;else this.runs.push([on,d]);}
 feed(samples){for(const v of samples){this.buf.push(this.highpass(v));if(this.buf.length>=464){this.buf.splice(0,80);this.step();}}}
 // A source other than the toy: if nothing was recognised, learn its sound from the last seconds.
