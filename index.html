@@ -20,8 +20,6 @@ button,.file{font:inherit;cursor:pointer}
 header{grid-area:top;--c:var(--blue);display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:999px;padding:4px 56px}
 h1{margin:0;padding:0 16px;border-radius:999px;background:#fff;color:var(--blue);font-weight:800;font-size:22px;line-height:1.5;letter-spacing:.02em}
 #menuOpen{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;border:3px solid #fff;background:var(--navy);color:#fff;font-size:22px;line-height:1;padding:0}
-#install{position:absolute;left:8px;top:50%;transform:translateY(-50%);border:0;border-radius:999px;background:var(--yellow);color:var(--ink);font-size:12px;font-weight:800;padding:7px 10px}
-#install[hidden]{display:none}
 .led{grid-area:led;--c:var(--red);padding:5px 34px;display:grid;grid-template-columns:auto 1fr;gap:1px 12px;align-items:center;font-size:13px}
 #lamp{grid-row:span 2;width:36px;height:36px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#ff9a9a,#7d1016 65%);border:4px solid #f3d4d6}
 #lamp.on{background:radial-gradient(circle at 38% 32%,#fff,#ffe94a 40%,#ff9d00 75%);border-color:#fff;box-shadow:0 0 10px 4px #fff3a0,0 0 30px 12px #ffb300}
@@ -80,10 +78,9 @@ header{min-height:44px}
 .dock{grid-template-columns:2fr repeat(4,minmax(0,1fr))}.dock .mic{grid-column:auto;min-height:48px;font-size:15px}
 }
 @media (max-height:600px) and (orientation:portrait){#preview{display:none}.ic .code{display:none}.dock .mic{min-height:50px}.ic{padding:6px 30px}}
-@media (max-width:340px){#install{font-size:10px;padding:6px 6px}h1{font-size:19px;padding:0 10px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><main>
-<header class="part"><button id="install" hidden>Telepítés</button><h1>MORSE</h1><button id="menuOpen" aria-label="Beállítások">⚙</button></header>
+<header class="part"><h1>MORSE</h1><button id="menuOpen" aria-label="Beállítások">⚙</button></header>
 <section class="part led" aria-label="Jelzőlámpa"><i class="snap l"></i><i class="snap r"></i><span id="lamp"></span><div class="top"><span><span class="code">D1</span> <span id="signal">Csend</span></span><span id="level" class="mono">0,0%</span></div><div class="meter" title="A kiválasztott hangfrekvencia jelszintje"><div id="meter"></div></div></section>
 <section class="part ic"><i class="snap tl"></i><i class="snap tr"></i><span class="code">U1 · MORSE IC</span><div class="screen"><div id="letter">–</div><div id="symbols">· · ·</div><p id="preview">Várakozás a jelekre</p></div></section>
 <section class="sheet"><h2>MEGFEJTETT ÜZENET</h2><div id="out" aria-live="polite"></div></section>
@@ -206,8 +203,4 @@ $('fileOpen').onclick=()=>$('file').click();
 $('menuOpen').onclick=()=>$('menu').showModal();$('menuClose').onclick=()=>$('menu').close();
 // Calibration tells what to do in the status line, so the menu must not cover it.
 for(const id of ['noise','tone'])$(id).addEventListener('click',()=>$('menu').close());
-let installPrompt=null;
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false;});
-window.addEventListener('appinstalled',()=>{$('install').hidden=true;});
-$('install').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('install').hidden=true;};
 </script></body></html>
