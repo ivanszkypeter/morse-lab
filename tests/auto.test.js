@@ -77,6 +77,15 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
   const live=new LiveDecoder();for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));const mic=live.result(true).text.trim();
   if(file!=='SOAE'||mic!=='SOAE'){failed++;console.log('FAIL fast hand keyed SOS',JSON.stringify({file,mic}));}else console.log('ok   fast hand keyed SOS, file and microphone');
 }
+// Every punctuation mark and symbol of the printed Morse chart, with the chart's codes.
+{
+  const chart={'.':'.-.-.-',',':'--..--','?':'..--..',"'":'.----.','!':'-.-.--','/':'-..-.','(':'-.--.',')':'-.--.-','&':'.-...',':':'---...',';':'-.-.-.','=':'-...-','+':'.-.-.','-':'-....-','_':'..--.-','"':'.-..-.','$':'...-..-','@':'.--.-.'};
+  const wrong=Object.entries(chart).filter(([ch,code])=>codes[code]!==ch).map(([ch])=>ch);
+  if(wrong.length){failed++;console.log('FAIL chart codes missing',wrong.join(' '));}else{
+    const text=Object.keys(chart).join(''),r=autoDecode(synth('SOS '+text,{unit:.08,freq:610}),true),got=r&&r.text.trim();
+    if(got!=='SOS '+text){failed++;console.log('FAIL chart symbols from audio',JSON.stringify(got));}else console.log('ok   every chart symbol');
+  }
+}
 // A child keying: every length is random. Within a letter pauses reach .55 s, between letters 1-2.8 s.
 {
   const between=(a,b)=>a+(rnd()+.5)*(b-a);
