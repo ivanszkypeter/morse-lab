@@ -64,7 +64,7 @@ The application processes audio locally in the browser, without sending micropho
 - Calibration and manual settings
 - Live display of Morse symbols and the current character
 - Built-in SOS self-test
-- Installable as a full-screen app; everything fits one screen
+- Installable app without browser bars; everything fits one screen
 
 ### Automatic recognition
 
