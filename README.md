@@ -64,6 +64,7 @@ The application processes audio locally in the browser, without sending micropho
 - Calibration and manual settings
 - Live display of Morse symbols and the current character
 - Built-in SOS self-test
+- Installable as a full-screen app; everything fits one screen
 
 ### Automatic recognition
 
@@ -107,7 +108,7 @@ node tests/auto.test.js
 
 Changes pushed to the `main` branch are automatically deployed to [morse.ivanszky.hu](https://morse.ivanszky.hu) by the [deployment workflow](.github/workflows/deploy.yml).
 
-The workflow deploys `index.html` and `docs/assets/viewer.html` (served at `/viewer.html`). The Dockerfile and Compose configuration are provided for local hosting.
+The workflow deploys `index.html`, the app manifest and icons, and `docs/assets/viewer.html` (served at `/viewer.html`). The Dockerfile and Compose configuration are provided for local hosting.
 
 ## Project structure
 

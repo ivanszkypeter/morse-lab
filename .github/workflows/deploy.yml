@@ -16,22 +16,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Copy the decoder and 3D viewer
+      - name: Copy the decoder, its app files and the 3D viewer
         shell: bash
         run: |
           set -euo pipefail
-          test -s index.html
-          test -s docs/assets/viewer.html
           destination=/volume1/docker/webhosting/sites/morse
           install -d -m 0775 "$destination"
-          install -m 0644 index.html "$destination/index.html.new"
-          mv -f "$destination/index.html.new" "$destination/index.html"
-          install -m 0644 docs/assets/viewer.html "$destination/viewer.html.new"
-          mv -f "$destination/viewer.html.new" "$destination/viewer.html"
+          # source:served name; the page goes last so it never points at missing files.
+          for pair in manifest.json:manifest.json icon-180.png:icon-180.png icon-192.png:icon-192.png \
+              icon-512.png:icon-512.png icon-maskable-512.png:icon-maskable-512.png \
+              docs/assets/viewer.html:viewer.html index.html:index.html; do
+            source=${pair%%:*} name=${pair##*:}
+            test -s "$source"
+            install -m 0644 "$source" "$destination/$name.new"
+            mv -f "$destination/$name.new" "$destination/$name"
+          done
 
-      - name: Verify both served pages
+      - name: Verify the served files
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsS --max-time 15 -H 'Host: morse.ivanszky.hu' http://192.168.2.166/ | cmp - index.html
-          curl -fsS --max-time 15 -H 'Host: morse.ivanszky.hu' http://192.168.2.166/viewer.html | cmp - docs/assets/viewer.html
+          for pair in index.html: manifest.json:manifest.json icon-180.png:icon-180.png icon-192.png:icon-192.png \
+              icon-512.png:icon-512.png icon-maskable-512.png:icon-maskable-512.png docs/assets/viewer.html:viewer.html; do
+            curl -fsS --max-time 15 -H 'Host: morse.ivanszky.hu' "http://192.168.2.166/${pair##*:}" | cmp - "${pair%%:*}"
+          done
