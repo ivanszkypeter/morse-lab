@@ -86,6 +86,36 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
     if(got!=='SOS '+text){failed++;console.log('FAIL chart symbols from audio',JSON.stringify(got));}else console.log('ok   every chart symbol');
   }
 }
+// A raspy contact: the tone smears into a crackle that is just as loud, mostly in the middle of a press.
+{
+  const text='BALINT';let bad=[];
+  for(let k=1;k<=10;k++){seed=k*613;
+    const key=synth(text,{unit:.2,freq:610,amp:1,lead:1}),x=new Float32Array(key.length);
+    const on=new Uint8Array(key.length);for(let i=0;i<key.length;i+=32){let m=0;for(let j=i;j<Math.min(i+32,key.length);j++)m=Math.max(m,Math.abs(key[j]));if(m>.3)on.fill(1,i,i+32);}
+    let sign=1,until=0,left=0,rasp=false;
+    for(let i=0;i<x.length;i++){
+      if(on[i]&&!on[i-1]){let n=0;while(on[i+n])n++;left=n;rasp=rnd()>-.3;}
+      if(i>=until){until=i+24+Math.floor((rnd()+.5)*64);sign=rnd()>0?1:-1;}
+      let v=.0003*rnd();
+      if(on[i]){left--;const t=i/16000;let tone=0;for(const[h,a]of[[3,.012],[10,.006],[12,.008],[15,.006]])tone+=a*Math.sin(2*Math.PI*203*h*t);
+        let age=0;while(age<640&&on[i-age-1])age++;
+        v+=tone*(rasp&&age>=640&&left>320?sign:1);}
+      x[i]=v;
+    }
+    const r=autoDecode(x,true),file=r&&r.text.trim();const live=new LiveDecoder();for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));const mic=live.result(true).text.trim();
+    if(file!==text||mic!==text)bad.push({k,file,mic});
+  }
+  if(bad.length){failed++;console.log('FAIL raspy buzzer',bad.length+'/10',JSON.stringify(bad.slice(0,3)));}else console.log('ok   raspy buzzer 10/10 file and microphone');
+}
+// The same buzzer with a loose contact: mid-message its strength moves to the higher harmonics
+// (amplitudes follow what was measured on the real recording).
+{
+  const sound=(text,set,lead)=>{const key=synth(text,{unit:.2,freq:610,amp:1,lead});return Array.from(key,(v,i)=>{const near=key.subarray(Math.max(0,i-16),i+16).some(k=>Math.abs(k)>.3);let out=.0003*rnd();if(near)for(const[h,a]of set)out+=a*Math.sin(2*Math.PI*203*h*i/16000);return out;});};
+  const usual=[[3,.01],[10,.008],[12,.007],[13,.003],[15,.004]];
+  const shifted=[[3,.0093],[4,.003],[5,.0033],[6,.0037],[7,.0041],[8,.004],[9,.0042],[10,.0046],[11,.0017],[12,.0016],[13,.0051],[14,.005],[15,.0094],[16,.01],[17,.0066],[18,.0048],[19,.0035]];
+  const x=Float32Array.from([...sound('BALINT',usual,1),...sound('ANYA',shifted,2)]),live=new LiveDecoder();for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));const got=live.result(true).text.trim();
+  if(got!=='BALINT ANYA'){failed++;console.log('FAIL tone shifting mid-message, microphone',JSON.stringify(got));}else console.log('ok   tone shifting mid-message, microphone');
+}
 // A child keying: every length is random. Within a letter pauses reach .55 s, between letters 1-2.8 s.
 {
   const between=(a,b)=>a+(rnd()+.5)*(b-a);
