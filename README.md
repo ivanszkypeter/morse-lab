@@ -46,7 +46,7 @@ Photo-based reconstruction of the physical build, with component positions and s
 
 ![Color-coded Boffin #347 3D assembly with component legend](docs/assets/assembly-3d.svg)
 
-[**Open the color 3D viewer on GitHub (HTML)**](https://github.com/ivanszkypeter/morse/blob/main/docs/assets/viewer.html) — view the self-contained HTML asset on GitHub. GitHub displays the source; when served as a web page, the viewer supports rotation, zoom and individual component highlighting.
+[**Open the interactive color 3D viewer**](https://morse.ivanszky.hu/viewer.html) — rotate, zoom and highlight individual components directly in your browser. [Viewer source on GitHub](docs/assets/viewer.html).
 
 [Monochrome STL geometry (GitHub native viewer)](docs/assets/telegraph.stl) remains available as a secondary export.
 
@@ -107,7 +107,7 @@ node tests/auto.test.js
 
 Changes pushed to the `main` branch are automatically deployed to [morse.ivanszky.hu](https://morse.ivanszky.hu) by the [deployment workflow](.github/workflows/deploy.yml).
 
-Only `index.html` is deployed by that workflow. The Dockerfile and Compose configuration are provided for local hosting.
+The workflow deploys `index.html` and `docs/assets/viewer.html` (served at `/viewer.html`). The Dockerfile and Compose configuration are provided for local hosting.
 
 ## Project structure
 

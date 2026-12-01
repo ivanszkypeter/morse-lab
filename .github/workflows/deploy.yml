@@ -16,18 +16,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Copy the page
+      - name: Copy the decoder and 3D viewer
         shell: bash
         run: |
           set -euo pipefail
           test -s index.html
+          test -s docs/assets/viewer.html
           destination=/volume1/docker/webhosting/sites/morse
           install -d -m 0775 "$destination"
           install -m 0644 index.html "$destination/index.html.new"
           mv -f "$destination/index.html.new" "$destination/index.html"
+          install -m 0644 docs/assets/viewer.html "$destination/viewer.html.new"
+          mv -f "$destination/viewer.html.new" "$destination/viewer.html"
 
-      - name: Verify the served page
+      - name: Verify both served pages
         shell: bash
         run: |
           set -euo pipefail
           curl -fsS --max-time 15 -H 'Host: morse.ivanszky.hu' http://192.168.2.166/ | cmp - index.html
+          curl -fsS --max-time 15 -H 'Host: morse.ivanszky.hu' http://192.168.2.166/viewer.html | cmp - docs/assets/viewer.html
