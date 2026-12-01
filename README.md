@@ -72,7 +72,7 @@ Automatic recognition is enabled by default.
 
 For audio files, the application estimates the tone, transmission speed and pauses from the complete recording.
 
-For live microphone input, the Boffin tone can be recognized from the first signal. Each beep updates the displayed Morse symbol and the character being assembled. Characters are added to the message after a pause. Recognition can improve as the application learns the sender's rhythm. Other audio sources may take a few seconds to learn.
+For live microphone input, the Boffin tone can be recognized from the first signal. Each beep updates the displayed Morse symbols. The character appears, and is added to the message, after a pause. Recognition can improve as the application learns the sender's rhythm. Other audio sources may take a few seconds to learn.
 
 The decoder is designed to tolerate irregular timing, including children learning Morse code:
 
