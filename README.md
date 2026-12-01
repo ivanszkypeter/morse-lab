@@ -46,7 +46,7 @@ Photo-based reconstruction of the physical build, with component positions and s
 
 ![Color-coded Boffin #347 3D assembly with component legend](docs/assets/assembly-3d.svg)
 
-[**Download the interactive color 3D viewer (HTML)**](docs/assets/viewer.html) — save the file locally and open it in a browser. Rotate, zoom, and select individual components to highlight them. The viewer is self-contained and does not require network access.
+[**Open the color 3D viewer on GitHub (HTML)**](https://github.com/ivanszkypeter/morse/blob/main/docs/assets/viewer.html) — view the self-contained HTML asset on GitHub. GitHub displays the source; when served as a web page, the viewer supports rotation, zoom and individual component highlighting.
 
 [Monochrome STL geometry (GitHub native viewer)](docs/assets/telegraph.stl) remains available as a secondary export.
 
