@@ -36,7 +36,19 @@ The transmitter is based on the Boffin / Elenco Snap Circuits Telegraph project 
 
 See the [original manufacturer instructions, project #347](https://www.elenco.com/wp-content/uploads/2017/10/UC50-2.pdf#page=22) for the assembly.
 
-A photo-based digital assembly diagram, structured component data and an approximate 3D reconstruction have been prepared separately and are planned for inclusion in this repository.
+### Assembly layout
+
+![Boffin #347 — digital assembly layout](docs/assets/assembly.svg)
+
+Photo-based reconstruction of the physical build, with component positions and snap connections.
+
+### Interactive 3D model
+
+[**Open the 3D model in GitHub's native viewer**](docs/assets/telegraph.stl) — rotate, pan and zoom directly on GitHub.
+
+[Structured hardware data (JSON)](docs/assets/project.json) · [Assembly drawing (SVG)](docs/assets/assembly.svg)
+
+The STL is an approximate, monochrome geometric reconstruction of the photographed assembly, not a dimensionally accurate scan or manufacturing model. It uses an assumed grid pitch and simplified component geometry.
 
 ## Software: browser-based Morse decoder
 
@@ -100,6 +112,7 @@ Only `index.html` is deployed by that workflow. The Dockerfile and Compose confi
 ├── index.html              # Browser-based Morse decoder
 ├── Dockerfile              # Local container image
 ├── compose.yaml            # Docker Compose configuration
+├── docs/assets/            # Hardware drawing, STL model and component data
 ├── tests/
 │   └── auto.test.js        # Automatic recognition tests
 └── .github/workflows/
@@ -112,8 +125,9 @@ Only `index.html` is deployed by that workflow. The Dockerfile and Compose confi
 - [x] Browser-based microphone decoder
 - [x] Audio file support and automatic recognition
 - [x] Local Docker deployment
-- [ ] Include original build photographs and digital assembly diagram
-- [ ] Include interactive 3D model and structured hardware data
+- [x] Include digital assembly diagram
+- [x] Include GitHub-viewable 3D model and structured hardware data
+- [ ] Include original build photographs
 - [ ] Record an end-to-end demonstration
 - [ ] Explore micro:bit and Bluetooth integration
 
