@@ -116,6 +116,13 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
   const x=Float32Array.from([...sound('BALINT',usual,1),...sound('ANYA',shifted,2)]),live=new LiveDecoder();for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));const got=live.result(true).text.trim();
   if(got!=='BALINT ANYA'){failed++;console.log('FAIL tone shifting mid-message, microphone',JSON.stringify(got));}else console.log('ok   tone shifting mid-message, microphone');
 }
+// Stopping for minutes after a letter: the few beeps must not drown in the silence of a recording.
+for(const [unit,gap] of [[.1,60],[.2,180],[.1,180]]){
+  const quiet=n=>Array.from({length:n*16000},()=>.0006*rnd()),parts=[];
+  [...'BALINT'].forEach((ch,i)=>{if(i)parts.push(quiet(gap));parts.push(Array.from(synth(ch,{unit,freq:610,noise:.0003})));});
+  const r=autoDecode(Float32Array.from(parts.flat()),true),got=r&&r.text.trim();
+  if(got!=='BALINT'){failed++;console.log('FAIL long silences',unit,gap,JSON.stringify(got));}else console.log('ok   long silences',gap,'s, dot',unit);
+}
 // A child keying: every length is random. Within a letter pauses reach .55 s, between letters 1-2.8 s.
 {
   const between=(a,b)=>a+(rnd()+.5)*(b-a);
