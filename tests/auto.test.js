@@ -68,6 +68,15 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
   // Each beep shows up as soon as it ends: dash, then dash dot, then dash dot dash.
   const ok=JSON.stringify(seen)==='["-","-.","-.-"]';if(!ok){failed++;console.log('FAIL live symbols',JSON.stringify(seen));}else console.log('ok   live symbols appear one by one');
 }
+// SOS keyed by hand with very short dots (timings of a real toy recording): the O must stay one letter.
+// The last S was keyed with a long middle signal and a half second pause, so it really reads as "A E".
+{
+  const times=[[1.27,1.33],[1.44,1.525],[1.61,1.69],[2.09,2.6],[2.915,3.395],[3.735,4.075],[4.78,4.86],[4.99,5.28],[5.815,5.93]];
+  const x=Float32Array.from({length:7*16000},(_,i)=>times.some(([a,b])=>i>=a*16000&&i<b*16000)?.3*Math.sin(2*Math.PI*610*i/16000):0);
+  const r=autoDecode(x,true),file=r&&r.text.trim();
+  const live=new LiveDecoder();for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));const mic=live.result(true).text.trim();
+  if(file!=='SOAE'||mic!=='SOAE'){failed++;console.log('FAIL fast hand keyed SOS',JSON.stringify({file,mic}));}else console.log('ok   fast hand keyed SOS, file and microphone');
+}
 // A child keying: every length is random. Within a letter pauses reach .55 s, between letters 1-2.8 s.
 {
   const between=(a,b)=>a+(rnd()+.5)*(b-a);
