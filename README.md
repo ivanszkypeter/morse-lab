@@ -1,18 +1,122 @@
-# Boffin Morse-dekóder
+# Boffin Morse Lab
 
-Mikrofonos Morse-dekódolás a böngészőben, helyi hangfeldolgozással. Hangfájl, kalibrálás, SOS önteszt.
+A hands-on electronics and software project combining a physical Morse code transmitter built with Boffin / Snap Circuits and a browser-based audio decoder.
 
-## Helyi indítás
+**[Open the live Morse decoder](https://morse.ivanszky.hu)**
 
-`docker compose up -d --build`
+## How it works
 
-Nyisd meg a http://localhost:8080 címet. Távoli eszközön HTTPS szükséges a mikrofonhoz. NAS telepítésnél a portot és a reverse proxy hálózatát az infrastruktúrához kell igazítani.
+```mermaid
+flowchart LR
+    A[Boffin telegraph] -->|Audio tone| B[Microphone]
+    B --> C[Local audio processing]
+    C --> D[Morse symbols]
+    D --> E[Decoded text]
+```
 
-## Automatikus felismerés
-Alapból bekapcsolva. Fájlnál a teljes felvételből méri ki a hangot, a sebességet és a szüneteket. Mikrofonnál folyamatos: a Boffin hangját az első jeltől ismeri, minden sípolás után azonnal mutatja a jelet és a belőle épülő betűt; a betű a szünet után kerül az üzenetbe, és a ritmus megismerésével még javulhat. Más hangforrást néhány másodperc alatt tanul meg. Gyerekes, egyenetlen kopogtatásnál türelmes szünetekkel dolgozik: kb. 0,7 mp alatti szünet még a betűn belül van, a betűk között várj kb. 1 mp-et, szóközhöz 4 mp-et. Kézi beállításhoz kapcsold ki.
+Press the physical telegraph button briefly to transmit a dot, or hold it longer to transmit a dash. The browser listens to the sound and converts the sequence into readable text in real time.
 
-Teszt: `node tests/auto.test.js`
+For example, `... --- ...` means **SOS**.
 
-## Telepítés
+## Hardware: Boffin #347 — Telegraph
 
-A `main` ágra kerülő változás automatikusan kikerül a https://morse.ivanszky.hu címre (`.github/workflows/deploy.yml`). Csak az `index.html` kerül ki; a Dockerfile és a compose.yaml helyi futtatáshoz van.
+The transmitter is based on the Boffin / Elenco Snap Circuits Telegraph project #347. A transistor oscillator generates an audible tone through the speaker whenever the push button is pressed.
+
+| Component | Identifier | Quantity |
+| --- | --- | ---: |
+| 100 kΩ resistor | R5 | 1 |
+| 0.02 µF capacitor | C1 | 1 |
+| 0.1 µF capacitor | C2 | 1 |
+| NPN transistor | Q2 | 1 |
+| Transformer | T1 | 1 |
+| Speaker | SP | 1 |
+| Momentary push button | S2 | 1 |
+| Two-cell battery holder | B1 | 2 |
+| Snap conductors and base grid | — | As required |
+
+See the [original manufacturer instructions, project #347](https://www.elenco.com/wp-content/uploads/2017/10/UC50-2.pdf#page=22) for the assembly.
+
+A photo-based digital assembly diagram, structured component data and an approximate 3D reconstruction have been prepared separately and are planned for inclusion in this repository.
+
+## Software: browser-based Morse decoder
+
+The application processes audio locally in the browser, without sending microphone recordings to a server.
+
+- Continuous microphone input and real-time decoding
+- Audio file decoding
+- Automatic tone and timing detection
+- Calibration and manual settings
+- Live display of Morse symbols and the current character
+- Built-in SOS self-test
+
+### Automatic recognition
+
+Automatic recognition is enabled by default.
+
+For audio files, the application estimates the tone, transmission speed and pauses from the complete recording.
+
+For live microphone input, the Boffin tone can be recognized from the first signal. Each beep updates the displayed Morse symbol and the character being assembled. Characters are added to the message after a pause. Recognition can improve as the application learns the sender's rhythm. Other audio sources may take a few seconds to learn.
+
+The decoder is designed to tolerate irregular timing, including children learning Morse code:
+
+| Action | Suggested timing |
+| --- | --- |
+| Dot | Short press |
+| Dash | Longer press, ideally around three dot lengths |
+| Pause within a letter | Less than approximately 0.7 seconds |
+| Pause between letters | Approximately 1 second |
+| Pause between words | Approximately 4 seconds |
+
+Disable automatic recognition to adjust the settings manually.
+
+## Running locally
+
+With Docker and Docker Compose installed:
+
+```bash
+docker compose up -d --build
+```
+
+Open [http://localhost:8080](http://localhost:8080).
+
+Microphone access from a remote device requires HTTPS. For NAS deployments, adjust the port and reverse-proxy network to match your infrastructure.
+
+## Testing
+
+```bash
+node tests/auto.test.js
+```
+
+## Deployment
+
+Changes pushed to the `main` branch are automatically deployed to [morse.ivanszky.hu](https://morse.ivanszky.hu) by the [deployment workflow](.github/workflows/deploy.yml).
+
+Only `index.html` is deployed by that workflow. The Dockerfile and Compose configuration are provided for local hosting.
+
+## Project structure
+
+```text
+.
+├── index.html              # Browser-based Morse decoder
+├── Dockerfile              # Local container image
+├── compose.yaml            # Docker Compose configuration
+├── tests/
+│   └── auto.test.js        # Automatic recognition tests
+└── .github/workflows/
+    └── deploy.yml          # Deployment workflow
+```
+
+## Roadmap
+
+- [x] Physical Boffin Morse transmitter
+- [x] Browser-based microphone decoder
+- [x] Audio file support and automatic recognition
+- [x] Local Docker deployment
+- [ ] Include original build photographs and digital assembly diagram
+- [ ] Include interactive 3D model and structured hardware data
+- [ ] Record an end-to-end demonstration
+- [ ] Explore micro:bit and Bluetooth integration
+
+## Credits
+
+An independent educational project based on Boffin / Elenco Snap Circuits #347, *Telegraph*. Boffin and Snap Circuits are third-party brands. This project is not affiliated with or endorsed by their manufacturers.
