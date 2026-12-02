@@ -1,0 +1,8 @@
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-libgpiod && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY pi-transmitter/transmitter.py pi-transmitter/web_server.py ./
+COPY index.html manifest.json icon-*.png ./web/
+COPY docs/assets/viewer.html ./web/viewer.html
+EXPOSE 8080
+CMD ["/usr/bin/python3", "-u", "web_server.py"]

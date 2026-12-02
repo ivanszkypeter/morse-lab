@@ -1,0 +1,22 @@
+services:
+  morse:
+    build:
+      context: .
+      dockerfile: pi-transmitter/Dockerfile.web
+    restart: unless-stopped
+    devices:
+      - ${GPIO_DEVICE:-/dev/gpiochip0}:/dev/gpiochip0
+    environment:
+      GPIO_PIN: "${GPIO_PIN:-17}"
+      MORSE_TOKEN: "${MORSE_TOKEN:?Set a strong random token}"
+    ports:
+      - "${PI_BIND_IP:?Set the Pi LAN IP}:8080:8080"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request,json; assert json.load(urllib.request.urlopen('http://127.0.0.1:8080/api/morse/health',timeout=2))['ready']"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
