@@ -1,22 +1,43 @@
+# Morse Lab on the Raspberry Pi: one container serves the page and drives GPIO17.
+# Deploy:  docker compose --env-file /opt/rpi-infra/morse/morse.env -f compose.pi.yaml up -d --build
+# morse.env holds only non-secret settings; the API token is a root-owned file (see README).
 services:
   morse:
+    image: morse-lab:local
     build:
       context: .
       dockerfile: pi-transmitter/Dockerfile.web
+    container_name: morse
     restart: unless-stopped
+    user: "10001:10001"
+    # gpio group of the Pi (getent group gpio); the device node is root:gpio 0660.
+    group_add:
+      - "${GPIO_GID:-986}"
     devices:
-      - ${GPIO_DEVICE:-/dev/gpiochip0}:/dev/gpiochip0
+      - "/dev/${GPIO_CHIP:-gpiochip0}:/dev/${GPIO_CHIP:-gpiochip0}"
     environment:
       GPIO_PIN: "${GPIO_PIN:-17}"
-      MORSE_TOKEN: "${MORSE_TOKEN:?Set a strong random token}"
+      GPIO_CHIP: "${GPIO_CHIP:-gpiochip0}"
+      MORSE_TOKEN_FILE: /run/secrets/morse_token
+    secrets:
+      - morse_token
     ports:
-      - "${PI_BIND_IP:?Set the Pi LAN IP}:8080:8080"
+      # LAN address only (never 0.0.0.0): the NAS reverse proxy is the single client.
+      - "${PI_BIND_IP:-192.168.2.167}:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request,json; assert json.load(urllib.request.urlopen('http://127.0.0.1:8080/api/morse/health',timeout=2))['ready']"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+secrets:
+  morse_token:
+    file: ${MORSE_TOKEN_FILE:-/opt/rpi-infra/morse/token}

@@ -1,88 +1,148 @@
-"""Single-origin web server and bounded GPIO Morse transmitter."""
+"""Single-origin web server and bounded GPIO Morse transmitter for the Raspberry Pi.
+
+One process serves the decoder page and the authenticated GPIO API. All GPIO writes
+happen on one worker thread, so concurrent HTTP requests can never interleave pulses.
+"""
+import collections
 import hmac
+import itertools
 import json
 import os
-import queue
+import re
 import signal
+import sys
 import threading
+import time
 import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from transmitter import pulses, CODES
+
+from transmitter import CODES, pulses
 
 ROOT = Path(os.getenv("WEB_ROOT", "/app/web"))
 ASSETS = {"/": "index.html", "/index.html": "index.html", "/manifest.json": "manifest.json", "/viewer.html": "viewer.html"}
 ASSETS.update({"/" + name: name for name in ("icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png")})
+MIN_UNIT_MS, MAX_UNIT_MS, MAX_MESSAGE = 50, 500, 120
+
 
 def normalize(message):
+    """Upper-case, strip Hungarian accents, keep only characters with a Morse code."""
     text = unicodedata.normalize("NFD", message.upper())
-    return "".join(c for c in text if c in CODES or c == " ")
+    text = "".join(c for c in text if c in CODES or c == " ")
+    return re.sub(" {2,}", " ", text)
+
+
+class QueueFull(Exception):
+    pass
+
 
 class Engine:
-    def __init__(self, write):
+    """Runs queued messages one at a time; the output is always LOW when idle."""
+
+    def __init__(self, write, max_jobs=64, clock=time.monotonic):
         self.write = write
-        self.jobs = queue.Queue(32)
-        self.lock = threading.Lock()
-        self.cancel = threading.Event()
+        self.max_jobs = max_jobs
+        self.clock = clock
+        self.cond = threading.Condition()
+        self.jobs = collections.deque()
+        self.current = None
+        self.level = 0
+        self.ids = itertools.count(1)
         self.closed = threading.Event()
         self.failed = threading.Event()
-        self.thread = threading.Thread(target=self.run)
+        self.thread = threading.Thread(target=self.run, name="morse-worker")
         self.thread.start()
 
     def submit(self, message, unit):
-        with self.lock:
+        with self.cond:
             if self.closed.is_set() or self.failed.is_set():
                 raise RuntimeError("GPIO unavailable")
-            self.jobs.put_nowait((message, unit))
-            return self.jobs.qsize()
+            if len(self.jobs) >= self.max_jobs:
+                raise QueueFull()
+            job = {"id": next(self.ids), "text": message, "unit": unit, "index": 0, "cancel": threading.Event()}
+            self.jobs.append(job)
+            self.cond.notify()
+            return job["id"], len(self.jobs)
 
     def stop(self):
-        with self.lock:
-            self.cancel.set()
-            while True:
-                try:
-                    self.jobs.get_nowait()
-                except queue.Empty:
-                    break
+        """Cancel the running message and drop everything queued."""
+        with self.cond:
+            self.jobs.clear()
+            if self.current is not None:
+                self.current["cancel"].set()
+            self.cond.notify_all()
 
     def close(self):
         self.closed.set()
         self.stop()
         self.thread.join()
 
+    def status(self):
+        with self.cond:
+            current = self.current
+            return {
+                "ready": not self.failed.is_set() and not self.closed.is_set(),
+                "state": "sending" if current else "idle",
+                "level": self.level,
+                "current": None if current is None else {
+                    "id": current["id"], "text": current["text"], "index": current["index"], "total": len(current["text"]), "unit_ms": round(current["unit"] * 1000)},
+                "queue": [{"id": j["id"], "text": j["text"]} for j in self.jobs],
+            }
+
+    def set_level(self, level):
+        self.write(level)
+        self.level = level
+
+    def play(self, job):
+        deadline = self.clock()
+        for index, char in enumerate(job["text"]):
+            job["index"] = index
+            for level, units in pulses(char):
+                if job["cancel"].is_set():
+                    return
+                self.set_level(level)
+                deadline += units * job["unit"]
+                if job["cancel"].wait(max(0.0, deadline - self.clock())):
+                    return
+        job["index"] = len(job["text"])
+
     def run(self):
         try:
-            while not self.closed.is_set():
-                with self.lock:
-                    try:
-                        message, unit = self.jobs.get_nowait()
-                    except queue.Empty:
-                        message = None
-                    if message is not None:
-                        self.cancel.clear()
-                if message is None:
-                    self.closed.wait(0.02)
-                    continue
+            while True:
+                with self.cond:
+                    while not self.jobs and not self.closed.is_set():
+                        self.cond.wait()
+                    if self.closed.is_set():
+                        return
+                    job = self.jobs.popleft()
+                    self.current = job
                 try:
-                    for char in message:
-                        if self.cancel.is_set():
-                            break
-                        for level, units in pulses(char):
-                            if self.cancel.is_set():
-                                break
-                            self.write(level)
-                            if self.cancel.wait(units * unit):
-                                break
+                    self.play(job)
                 finally:
-                    self.write(0)
-        except Exception:
+                    self.set_level(0)
+                    with self.cond:
+                        self.current = None
+        except Exception as error:
             self.failed.set()
+            with self.cond:
+                self.jobs.clear()
+            print("GPIO worker failed:", type(error).__name__, file=sys.stderr, flush=True)
             raise
         finally:
-            self.write(0)
+            try:
+                self.write(0)
+            except Exception:
+                pass
 
-def handler(engine, token):
+
+def handler(engine, token, backend="gpio", info=None):
+    expected = ("Bearer " + token).encode()
+    info = info or {}
+
     class Handler(BaseHTTPRequestHandler):
+        server_version = "morse"
+        sys_version = ""
+
         def log_message(self, fmt, *args):
             pass
 
@@ -91,14 +151,26 @@ def handler(engine, token):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
+        def authorized(self):
+            if hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
+                return True
+            time.sleep(0.3)  # slows down guessing without blocking other requests
+            self.reply(401, {"error": "Hibás hozzáférési kulcs"})
+            return False
+
         def do_GET(self):
             path = self.path.split("?", 1)[0]
             if path == "/api/morse/health":
-                return self.reply(200, {"ready": not engine.failed.is_set() and not engine.closed.is_set()})
+                return self.reply(200, {"ready": engine.status()["ready"]})
+            if path == "/api/morse/status":
+                if not self.authorized():
+                    return
+                return self.reply(200, dict(engine.status(), backend=backend, **info))
             if path not in ASSETS:
                 return self.reply(404, {"error": "Not found"})
             file = ROOT / ASSETS[path]
@@ -110,12 +182,13 @@ def handler(engine, token):
             self.send_header("Content-Type", types[file.suffix])
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(data)
 
         def do_POST(self):
-            if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + token).encode()):
-                return self.reply(401, {"error": "Hibás hozzáférési kulcs"})
+            if not self.authorized():
+                return
             if self.path not in ("/api/morse/send", "/api/morse/stop"):
                 return self.reply(404, {"error": "Not found"})
             try:
@@ -130,46 +203,90 @@ def handler(engine, token):
                     return self.reply(200, {"stopped": True})
                 message = data.get("message")
                 unit = data.get("unit_ms", 150)
-                if not isinstance(message, str) or len(message) > 120 or type(unit) is not int or not 50 <= unit <= 500:
+                if (not isinstance(message, str) or len(message) > MAX_MESSAGE or type(unit) is not int
+                        or not MIN_UNIT_MS <= unit <= MAX_UNIT_MS):
                     raise ValueError()
                 message = normalize(message)
-                if not message or len(message) > 120:
+                if not message:
                     raise ValueError()
-                pending = engine.submit(message, unit / 1000)
-                return self.reply(202, {"pending": pending})
+                job_id, pending = engine.submit(message, unit / 1000)
+                return self.reply(202, {"id": job_id, "pending": pending, "text": message})
             except (ValueError, UnicodeError):
                 return self.reply(400, {"error": "Érvénytelen üzenet vagy sebesség"})
-            except queue.Full:
+            except QueueFull:
                 return self.reply(429, {"error": "Az adási sor megtelt"})
             except RuntimeError:
                 return self.reply(503, {"error": "GPIO nem elérhető"})
     return Handler
 
-def main():
-    import gpiod
-    token = os.environ["MORSE_TOKEN"]
-    if len(token) < 24:
-        raise ValueError("MORSE_TOKEN must be at least 24 characters")
-    chip = gpiod.Chip("/dev/gpiochip0")
-    line = chip.get_line(int(os.getenv("GPIO_PIN", "17")))
-    line.request(consumer="morse", type=gpiod.LINE_REQ_DIR_OUT, default_vals=[0])
-    engine = Engine(line.set_value)
-    server = ThreadingHTTPServer(("0.0.0.0", 8080), handler(engine, token))
-    server.timeout = 0.25
+
+def make_server(engine, token, host="0.0.0.0", port=8080, backend="gpio", info=None):
+    server = ThreadingHTTPServer((host, port), handler(engine, token, backend, info))
     server.daemon_threads = True
-    shutdown = threading.Event()
+    return server
+
+
+def open_gpio(chip, pin):
+    """Claim one output line (libgpiod v2) driven LOW. Returns (write, close)."""
+    import gpiod
+    from gpiod.line import Direction, Value
+    path = chip if chip.startswith("/") else "/dev/" + chip
+    request = gpiod.request_lines(path, consumer="morse", config={
+        pin: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
+
+    def write(level):
+        request.set_value(pin, Value.ACTIVE if level else Value.INACTIVE)
+
+    def close():
+        try:
+            write(0)
+        finally:
+            request.release()
+    return write, close
+
+
+def read_token():
+    token = os.environ.get("MORSE_TOKEN")
+    if not token and os.environ.get("MORSE_TOKEN_FILE"):
+        token = Path(os.environ["MORSE_TOKEN_FILE"]).read_text().strip()
+    if not token or len(token) < 24:
+        raise SystemExit("MORSE_TOKEN (or MORSE_TOKEN_FILE) must hold at least 24 characters")
+    return token
+
+
+def main():
+    token = read_token()
+    pin = int(os.getenv("GPIO_PIN", "17"))
+    chip = os.getenv("GPIO_CHIP", "gpiochip0")
+    if not 2 <= pin <= 27:
+        raise SystemExit("GPIO_PIN must be a BCM header pin (2-27)")
+    backend = os.getenv("GPIO_BACKEND", "gpio")
+    if backend == "mock":  # development only: no hardware, levels are logged
+        print("GPIO_BACKEND=mock: no hardware output", file=sys.stderr, flush=True)
+        write, close = (lambda level: print("level", level, flush=True)), (lambda: None)
+    else:
+        write, close = open_gpio(chip, pin)
+    engine = Engine(write)
+    server = make_server(engine, token, os.getenv("BIND_HOST", "0.0.0.0"), int(os.getenv("PORT", "8080")), backend,
+                         {"pin": pin, "chip": chip})
+    stop = threading.Event()
+
     def halt(*_):
-        shutdown.set()
+        stop.set()
     signal.signal(signal.SIGTERM, halt)
     signal.signal(signal.SIGINT, halt)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print("Morse server ready: GPIO%d on %s (%s)" % (pin, chip, backend), flush=True)
     try:
-        while not shutdown.is_set() and not engine.failed.is_set():
-            server.handle_request()
+        while not stop.is_set() and not engine.failed.is_set():
+            stop.wait(0.25)
     finally:
+        server.shutdown()
         server.server_close()
         engine.close()
-        line.release()
-        chip.close()
+        close()
+    sys.exit(1 if engine.failed.is_set() else 0)
+
 
 if __name__ == "__main__":
     main()

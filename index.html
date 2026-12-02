@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{color:var(--ink);font:600 15px/1.45 Poppins,system-ui,sans-serif;background:var(--board) radial-gradient(circle,#fff 0 5px,#b9c6d0 5.5px 7px,transparent 7.5px) 0 0/44px 44px;-webkit-user-select:none;user-select:none}
-main{height:100vh;height:100dvh;max-width:620px;margin:auto;display:grid;grid-template:"top" auto "led" auto "ic" auto "msg" minmax(0,1fr) "status" auto "dock" auto/minmax(0,1fr);gap:8px;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+main{height:100vh;height:100dvh;max-width:620px;margin:auto;display:grid;grid-template:"top" auto "tabs" auto "led" auto "ic" auto "msg" minmax(0,1fr) "status" auto "dock" auto/minmax(0,1fr);gap:8px;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
 p{margin:6px 0}
 button,.file{font:inherit;cursor:pointer}
 .part{position:relative;border-radius:18px;border:3px solid rgba(255,255,255,.75);box-shadow:0 4px 0 rgba(20,34,46,.22),0 6px 12px rgba(20,34,46,.16);color:#fff;background:var(--c,var(--blue))}
@@ -78,9 +78,35 @@ header{min-height:44px}
 .dock{grid-template-columns:2fr repeat(4,minmax(0,1fr))}.dock .mic{grid-column:auto;min-height:48px;font-size:15px}
 }
 @media (max-height:600px) and (orientation:portrait){#preview{display:none}.ic .code{display:none}.dock .mic{min-height:50px}.ic{padding:6px 30px}}
+
+/* Two modes: Vétel (receive, default) and Adás (transmit). */
+.tabs{grid-area:tabs;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tabs .part{--c:#8aa0b2;min-height:42px;padding:2px 8px;font-weight:800;font-size:16px;border-radius:999px}
+.tabs .part[aria-selected=true]{--c:var(--green);box-shadow:0 0 0 3px var(--yellow),0 4px 0 rgba(20,34,46,.22)}
+#tabTx[aria-selected=true]{--c:var(--red)}
+.txp{grid-area:tx;display:none;min-height:0;overflow-y:auto;background:#fff;border:3px solid var(--red);border-radius:18px;box-shadow:0 5px 12px rgba(20,34,46,.18);padding:8px 12px 12px;-webkit-user-select:text;user-select:text}
+body.tx main{grid-template:"top" auto "tabs" auto "tx" minmax(0,1fr)/minmax(0,1fr)}
+body.tx .led,body.tx .ic,body.tx .sheet,body.tx #status,body.tx .dock{display:none}
+body.tx .txp{display:block}
+.txp label{display:block;font-weight:800;color:var(--navy);margin-top:8px}
+.txp input[type=password],.txp textarea{display:block;width:100%;padding:8px;font:inherit;border:2px solid #9fb2c1;border-radius:10px;-webkit-user-select:text;user-select:text}
+.txp .conn{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:12px;background:var(--board)}
+#txLamp{flex:none;width:22px;height:22px;border-radius:50%;background:#8d9aa4;border:3px solid #fff;box-shadow:0 0 0 2px #6c7a86}
+#txLamp.ok{background:var(--green);box-shadow:0 0 0 2px #1d6b3a}
+#txLamp.bad{background:var(--red);box-shadow:0 0 0 2px #7d1016}
+#txLamp.on{background:var(--yellow);box-shadow:0 0 12px 5px #ffb300}
+.txp .screen{color:#fff;overflow-wrap:anywhere;min-height:2em;font-size:15px;letter-spacing:.12em;line-height:1.5;max-height:6.5em;overflow-y:auto}
+.txp .row .part{flex:1;min-height:52px;font-weight:800;font-size:17px}
+.txp .part:disabled{opacity:.55}
+#txNow{margin-top:8px;padding:8px;border-radius:12px;background:var(--board);min-height:3.4em;overflow-wrap:anywhere;font-weight:800}
+#txNow .done{color:var(--green)}#txNow .cur{background:var(--yellow);border-radius:4px}
+#txNow small{display:block;font-weight:600}
+@media (orientation:landscape) and (max-height:560px){.tabs{grid-area:tabs}main{grid-template:"top tabs" auto "ic msg" minmax(0,1fr) "led led" auto "status status" auto "dock dock" auto/minmax(0,1fr) minmax(0,1fr)}.tabs .part{min-height:38px}}
+@media (orientation:landscape) and (max-height:560px){body.tx main{grid-template:"top tabs" auto "tx tx" minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><main>
-<header class="part"><h1>MORSE</h1><button id="txOpen" type="button" aria-label="Morse küldése" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);border:2px solid white;border-radius:20px;background:#175a94;color:white;padding:5px 8px;font-size:12px">Adó</button><button id="menuOpen" aria-label="Beállítások">⚙</button></header>
+<header class="part"><h1>MORSE</h1><button id="menuOpen" aria-label="Beállítások">⚙</button></header>
+<div class="tabs" role="tablist" aria-label="Üzemmód"><button id="tabRx" class="part" role="tab" aria-selected="true">Vétel</button><button id="tabTx" class="part" role="tab" aria-selected="false" aria-controls="txPanel">Adás</button></div>
 <section class="part led" aria-label="Jelzőlámpa"><i class="snap l"></i><i class="snap r"></i><span id="lamp"></span><div class="top"><span><span class="code">D1</span> <span id="signal">Csend</span></span><span id="level" class="mono">0,0%</span></div><div class="meter" title="A kiválasztott hangfrekvencia jelszintje"><div id="meter"></div></div></section>
 <section class="part ic"><i class="snap tl"></i><i class="snap tr"></i><span class="code">U1 · MORSE IC</span><div class="screen"><div id="letter">–</div><div id="symbols">· · ·</div><p id="preview">Várakozás a jelekre</p></div></section>
 <section class="sheet"><h2>MEGFEJTETT ÜZENET</h2><div id="out" aria-live="polite"></div></section>
@@ -93,37 +119,75 @@ header{min-height:44px}
 <button id="copy" class="part">Másolás</button>
 <button id="clear" class="part">Törlés</button>
 </nav>
+<section id="txPanel" class="txp" role="tabpanel" aria-label="Adás">
+<div class="conn"><span id="txLamp"></span><div><b id="txConn">Kapcsolat ellenőrzése…</b><br><small id="txConnSub"></small></div></div>
+<label for="txToken">Hozzáférési kulcs</label><input id="txToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label class="auto"><input id="txRemember" type="checkbox"> Megjegyzés ezen az eszközön</label>
+<label for="txMessage">Üzenet</label><textarea id="txMessage" maxlength="120" rows="3" placeholder="Írd ide az üzenetet…" autocapitalize="characters" autocomplete="off" spellcheck="false"></textarea>
+<label class="auto"><input id="txLive" type="checkbox"> Azonnali adás: minden leütött betű rögtön megy</label>
+<div class="screen" id="txPreview" aria-label="Morse előnézet"></div>
+<div class="setting"><label for="txUnit">Sebesség: pont = <b id="txUnitText">150 ms</b></label><input id="txUnit" type="range" min="50" max="500" step="25" value="150"></div>
+<div class="row"><button id="txSend" class="part" style="--c:var(--green)" disabled>Küldés</button><button id="txStop" class="part" style="--c:var(--red)" disabled>Leállítás</button></div>
+<div id="txNow" aria-live="polite">Nincs folyamatban lévő adás.</div>
+<p class="hint">Fizikai billentyűzet: kattints az üzenetmezőbe, és gépelj (a Pi-hez kötött billentyűzet is a böngészőn át működik, más billentyűket nem figyelünk). Az ékezetes betűk alapbetűként mennek (á→A, ő→O); ismeretlen jelek kimaradnak. Azonnali módban a leütött betű nem vonható vissza; a Leállítás azonnal megszakít és kiüríti a sort. Az adó a fizikai áramkörre csak megfelelő leválasztással kapcsolható.</p>
+</section>
 <input id="file" type="file" accept="audio/*,.m4a,.wav,.mp3">
 </main>
 <dialog id="menu"><div class="menutop"><span>Beállítások</span><button id="menuClose">Kész</button></div>
 <details open><summary>Érzékelés beállítása</summary><label class="auto"><input id="auto" type="checkbox" checked> Automatikus felismerés</label><p id="detected" class="hint">Nem kell semmit állítanod: a program a hangból méri ki az értékeket.</p><details><summary>Kézi beállítás</summary><div class="row"><button id="noise" class="part"><i class="snap l"></i><i class="snap r"></i>Csend kalibrálása</button><button id="tone" class="part"><i class="snap l"></i><i class="snap r"></i>Hang kalibrálása</button></div><p class="hint">Ezek csak kikapcsolt automatikus felismerésnél kellenek. Mikrofon módban először kalibráld a csendet, majd a hangot: az utóbbihoz tartsd lenyomva a Boffin gombját kb. 2 másodpercig. A kalibrálás új üzenetet kezd.</p><div class="setting"><label for="freq">Hangfrekvencia <b id="freqV"></b></label><input id="freq" type="range" min="300" max="3500" step="5" value="610"></div><div class="setting"><label for="threshold">Jelszintküszöb <b id="thresholdV"></b></label><input id="threshold" type="range" min="0" max="100" value="69"><small>Balra érzékenyebb; jobbra kevésbé érzékeny.</small></div><div class="setting"><label for="unit">Pont időtartama <b id="unitV"></b></label><input id="unit" type="range" min="60" max="600" step="10" value="200"></div><div class="setting"><label for="gap">Betűk közötti csend <b id="gapV"></b></label><input id="gap" type="range" min="200" max="2400" step="20" value="480"></div><div class="setting"><label for="word">Szavak közötti csend <b id="wordV"></b></label><input id="word" type="range" min="600" max="5000" step="50" value="1400"></div><p class="hint">A vonás határa a pont időtartamának kétszerese. A kérdőjel ismeretlen vagy hibás jelsorozatot jelent. A szóköz csak a következő jel érkezésekor kerül ki.</p></details></details>
 <details><summary>Jelnapló</summary><div id="history"></div></details>
 <footer>A hang helyben kerül feldolgozásra, nincs feltöltés. A mikrofonhoz HTTPS vagy localhost szükséges; egyes böngészők a helyi HTML-fájl megnyitását is engedik.</footer>
-</dialog><dialog id="txDialog"><div class="menutop"><span>Morse-adó · GPIO</span><button id="txClose" type="button">Vétel</button></div>
-<p id="txStatus" role="status" aria-live="polite">Kapcsolat ellenőrzése…</p>
-<label for="txToken">Adó hozzáférési kulcsa</label><input id="txToken" type="password" autocomplete="off" style="display:block;width:100%;padding:8px;font:inherit;user-select:text">
-<label for="txMessage">Üzenet</label><textarea id="txMessage" maxlength="120" rows="3" placeholder="SOS" style="width:100%;font:inherit;padding:8px;user-select:text"></textarea>
-<p id="txPreview" class="screen" style="color:white;overflow-wrap:anywhere;min-height:2em"></p>
-<div class="setting"><label for="txUnit">Pont időtartama <b id="txUnitText">150 ms</b></label><input id="txUnit" type="range" min="50" max="500" step="25" value="150"></div>
-<div class="row"><button id="txSend" class="part" style="--c:var(--green);padding:10px">Küldés</button><button id="txStop" class="part" style="--c:var(--red);padding:10px">Leállítás</button></div>
-<label class="auto"><input id="txLive" type="checkbox"> Azonnali adás gépelés közben</label>
-<p class="hint">A magyar ékezetes betűk alapbetűként kerülnek adásra. Azonnali módban a leütött betűt nem lehet visszavonni. A küldőhöz Raspberry Pi és engedélyezett GPIO-kimenet szükséges.</p>
 </dialog><script>
+// Transmit mode: talks to the Pi GPIO API of the same origin. Nothing here touches the decoder.
 (()=>{const el=id=>document.getElementById(id);
-const alphabet=Object.fromEntries(Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").map((c,i)=>[c,".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.".split(" ")[i]]));
-const normalize=s=>s.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^A-Z0-9 ]/g,"");
-const status=s=>el("txStatus").textContent=s;
-let ready=false,chain=Promise.resolve();
-async function request(path,data){const response=await fetch("/api/morse/"+path,{method:data===undefined?"GET":"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+el("txToken").value},body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});const result=await response.json();if(!response.ok)throw Error(result.error||"Az adó nem elérhető");return result;}
-async function check(){try{const r=await request("health");ready=r.ready===true;status(ready?"Pi GPIO-adó elérhető":"GPIO-adó nincs engedélyezve");}catch{ready=false;status("A Pi GPIO-adó ezen a kiszolgálón nem elérhető.");}el("txSend").disabled=!ready;el("txStop").disabled=!ready;el("txLive").disabled=!ready;}
-function send(message){if(!message||!ready)return;const unit=Number(el("txUnit").value);chain=chain.then(async()=>{try{const r=await request("send",{message,unit_ms:unit});status("Sorba állítva · "+r.pending+" várakozó üzenet");}catch(e){status(e.message);}});}
-el("txOpen").onclick=()=>{el("txDialog").showModal();check();};el("txClose").onclick=()=>el("txDialog").close();
-el("txDialog").addEventListener("close",()=>{el("txLive").checked=false;});
-el("txMessage").oninput=()=>{el("txPreview").textContent=normalize(el("txMessage").value).split("").map(c=>alphabet[c]||"/").join("  ");};
-el("txUnit").oninput=()=>el("txUnitText").textContent=el("txUnit").value+" ms";
-el("txSend").onclick=()=>send(normalize(el("txMessage").value).trim());
-el("txStop").onclick=()=>{el("txLive").checked=false;chain=chain.then(async()=>{try{await request("stop",{});status("Adás leállítva.");}catch(e){status(e.message);}});};
-el("txMessage").addEventListener("keydown",e=>{if(el("txLive").checked&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&e.key.length===1){const char=normalize(e.key);if(char)send(char);}});
+const table="A .- B -... C -.-. D -.. E . F ..-. G --. H .... I .. J .--- K -.- L .-.. M -- N -. O --- P .--. Q --.- R .-. S ... T - U ..- V ...- W .-- X -..- Y -.-- Z --.. 0 ----- 1 .---- 2 ..--- 3 ...-- 4 ....- 5 ..... 6 -.... 7 --... 8 ---.. 9 ----. . .-.-.- , --..-- ? ..--.. / -..-. - -....- ' .----. ! -.-.-- ( -.--. ) -.--.- & .-... : ---... ; -.-.-. = -...- + .-.-. _ ..--.- \" .-..-. $ ...-..- @ .--.-.".split(" ");
+const alphabet={};for(let i=0;i<table.length;i+=2)alphabet[table[i]]=table[i+1];
+const normalize=s=>s.toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split("").filter(c=>alphabet[c]||c===" ").join("").replace(/ {2,}/g," ");
+const KEY="morseTxToken",REM="morseTxRemember";
+let connected=false,chain=Promise.resolve(),timer=0,prev="",busy=false;
+const token=()=>el("txToken").value.trim();
+function conn(kind,text,sub){el("txLamp").className=kind||"";el("txConn").textContent=text;el("txConnSub").textContent=sub||"";}
+async function api(path,data){const headers={"Content-Type":"application/json"};if(token())headers.Authorization="Bearer "+token();
+ let response;try{response=await fetch("/api/morse/"+path,{method:data===undefined?"GET":"POST",headers,body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});}catch{throw Object.assign(Error("A Pi nem érhető el"),{offline:true});}
+ let result={};try{result=await response.json();}catch{}
+ if(!response.ok)throw Object.assign(Error(result.error||"Az adó nem elérhető"),{status:response.status});return result;}
+function buttons(){el("txSend").disabled=!connected;el("txStop").disabled=!token();el("txLive").disabled=!connected;if(!connected)el("txLive").checked=false;}
+function renderNow(s){const box=el("txNow");box.textContent="";
+ if(!s||!s.current&&!s.queue.length){box.textContent="Nincs folyamatban lévő adás.";return;}
+ if(s.current){const c=s.current,t=document.createElement("div");
+  const done=document.createElement("span");done.className="done";done.textContent=c.text.slice(0,c.index);
+  const cur=document.createElement("span");cur.className="cur";cur.textContent=c.text.slice(c.index,c.index+1);
+  t.append("Adás: ",done,cur,c.text.slice(c.index+1));box.append(t);
+  const small=document.createElement("small");small.textContent=(c.index+1)+" / "+c.total+" betű";box.append(small);}
+ if(s.queue.length){const q=document.createElement("small");q.textContent="Sorban: "+s.queue.length+" üzenet · "+s.queue.map(j=>j.text).join(" | ");box.append(q);}}
+function render(s){connected=s.ready===true;
+ conn(!connected?"bad":s.level?"on":"ok",connected?"GPIO kész":"GPIO hiba",connected?("BCM GPIO"+s.pin+" · "+s.chip+(s.backend==="mock"?" · TESZT, nincs hardver":"")+" · "+(s.state==="sending"?"ADÁS":"üresjárat")):"Az adó hibát jelzett; a konténer újraindul.");
+ el("txLamp").className=!connected?"bad":s.level?"on":"ok";renderNow(s);buttons();}
+async function refresh(){if(busy)return;busy=true;try{
+  if(!token()){try{const h=await api("health");connected=false;conn(h.ready?"ok":"bad",h.ready?"Pi GPIO-adó elérhető":"GPIO-adó nem kész","Add meg a hozzáférési kulcsot a küldéshez.");}catch(e){connected=false;conn("bad","A Pi adó nem elérhető",e.message);}renderNow(null);buttons();return;}
+  render(await api("status"));
+ }catch(e){connected=false;renderNow(null);conn("bad",e.status===401?"Hibás hozzáférési kulcs":"Nincs kapcsolat",e.message);buttons();}finally{busy=false;}}
+function poll(){clearTimeout(timer);if(!document.body.classList.contains("tx")||document.hidden)return;refresh().finally(()=>{timer=setTimeout(poll,connected&&el("txLamp").className==="on"?250:700);});}
+function send(message){if(!message||!connected)return;const unit=Number(el("txUnit").value);chain=chain.then(async()=>{try{await api("send",{message,unit_ms:unit});}catch(e){conn("bad",e.status===429?"A sor megtelt":"Küldési hiba",e.message);}poll();});}
+function stopAll(){el("txLive").checked=false;chain=chain.then(async()=>{try{await api("stop",{});}catch(e){conn("bad","Leállítási hiba",e.message);}poll();});}
+function preview(){const t=normalize(el("txMessage").value);el("txPreview").textContent=t?t.split("").map(c=>c===" "?"/":alphabet[c]).join("  "):"A Morse-jelek itt jelennek meg";}
+function unitText(){const u=Number(el("txUnit").value);el("txUnitText").textContent=u+" ms (≈ "+(1200/u).toFixed(1).replace(".",",")+" szó/perc)";}
+function diffSend(){const v=el("txMessage").value;if(el("txLive").checked&&v.length>prev.length&&v.startsWith(prev))send(normalize(v.slice(prev.length)));prev=v;}
+el("txMessage").addEventListener("input",e=>{preview();if(!e.isComposing)diffSend();});
+el("txMessage").addEventListener("compositionend",()=>{preview();diffSend();});
+el("txLive").onchange=()=>{prev=el("txMessage").value;if(el("txLive").checked)el("txMessage").focus();};
+el("txSend").onclick=()=>{const m=normalize(el("txMessage").value).trim();if(!m)return;send(m);el("txMessage").value="";prev="";preview();};
+el("txStop").onclick=stopAll;
+el("txUnit").oninput=unitText;
+el("txToken").addEventListener("change",()=>{if(el("txRemember").checked)localStorage.setItem(KEY,token());poll();});
+el("txRemember").onchange=()=>{if(el("txRemember").checked){localStorage.setItem(REM,"1");localStorage.setItem(KEY,token());}else{localStorage.removeItem(REM);localStorage.removeItem(KEY);}};
+function mode(m){const tx=m==="tx";document.body.classList.toggle("tx",tx);el("tabRx").setAttribute("aria-selected",String(!tx));el("tabTx").setAttribute("aria-selected",String(tx));
+ try{history.replaceState(null,"",tx?"#adas":"#vetel");}catch{}if(tx){poll();if(!matchMedia("(pointer:coarse)").matches)el("txMessage").focus();}else{clearTimeout(timer);el("txLive").checked=false;}}
+el("tabRx").onclick=()=>mode("rx");el("tabTx").onclick=()=>mode("tx");
+window.addEventListener("hashchange",()=>mode(location.hash==="#adas"?"tx":"rx"));
+document.addEventListener("visibilitychange",poll);
+try{if(localStorage.getItem(REM)==="1"){el("txRemember").checked=true;el("txToken").value=localStorage.getItem(KEY)||"";}}catch{}
+unitText();preview();mode(location.hash==="#adas"?"tx":"rx");
 })();
 </script><script>
 // CORE_START
