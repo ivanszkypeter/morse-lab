@@ -86,42 +86,149 @@ The decoder is designed to tolerate irregular timing, including children learnin
 
 Disable automatic recognition to adjust the settings manually.
 
-## Running locally
+## Two modes: receive (Vétel) and transmit (Adás)
 
-With Docker and Docker Compose installed:
+The page has two clearly separated modes, switched with the two big buttons below the title (`#vetel` and `#adas` open them directly).
 
-```bash
-docker compose up -d --build
+**Vétel (receive)** is the decoder described above.
+
+**Adás (transmit)** drives the Boffin telegraph circuit from the Raspberry Pi GPIO:
+
+- Type in the message box on any computer, phone or tablet, or on a **physical keyboard connected to the Pi** (open the page in the Pi's browser; only keystrokes inside the message box are used, nothing system-wide is captured).
+- **Immediate mode** sends every typed character at once; **Küldés** sends the whole message. Messages are queued and shown with the current character highlighted.
+- **Leállítás** stops the transmission at once, empties the queue and forces the output LOW.
+- Speed is adjustable (dot length 50-500 ms, default 150 ms, shown as words per minute) and a live Morse preview shows what will be sent.
+- Hungarian accents are normalized (`á`→`A`, `ő`→`O`, `ű`→`U`); characters without a Morse code are dropped. Letters, digits and ITU punctuation are supported.
+- The connection panel shows whether the GPIO line is claimed (`GPIO kész`), the pin and chip, and whether it is sending.
+
+Timing is standard: dot 1 unit, dash 3, gap between symbols 1, between letters 3 and between words 7.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Browser: phone, laptop, Pi keyboard] -->|HTTPS| CF[Cloudflare Tunnel]
+    CF --> N[NAS: webhosting nginx<br/>morse.ivanszky.hu reverse proxy only]
+    N -->|HTTP, LAN| P[Raspberry Pi 4: container morse :8080]
+    P --> W[web_server.py: page + API + queue worker]
+    W -->|libgpiod| G[GPIO17 pin 11]
+    G -->|isolated interface| B[Boffin telegraph button S2]
+    GH[GitHub Actions] -->|tests on GitHub runner| T[test job]
+    T -->|deploy job| R[Runner container on the Pi, outbound only]
+    R -->|docker compose build + up| P
+    PT[Portainer on the NAS] -.->|Agent :9001, environment 4| P
 ```
 
-Open [http://localhost:8080](http://localhost:8080).
+The whole application, page and GPIO API, is one container on the Raspberry Pi. The NAS only terminates the public hostname and proxies to the Pi; it hosts no copy of the page. The Pi port is bound to the Pi's LAN address and is never forwarded to the Internet.
 
-Microphone access from a remote device requires HTTPS. For NAS deployments, adjust the port and reverse-proxy network to match your infrastructure.
+## Hardware connection
 
-## Testing
+| Signal | Raspberry Pi header |
+| --- | --- |
+| Morse output, active high 3.3 V | BCM **GPIO17**, physical **pin 11** |
+| Ground | physical **pin 6** |
+
+Do not connect the battery-powered Boffin circuit directly to the GPIO. Use an isolated interface across the push button S2, for example an optocoupler (LED side from GPIO17 through a series resistor of about 330 Ω to ground, transistor side in place of the button), or a small relay or MOSFET module rated for 3.3 V logic. The GPIO can supply only a few milliamps and is not 5 V tolerant.
+
+The header GPIO controller on a Raspberry Pi 4 is `gpiochip0` (`pinctrl-bcm2711`, 58 lines; `gpiochip1` is the small firmware expander; on Raspberry Pi OS trixie `/dev/gpiochip4` is a compatibility symlink to `gpiochip0`). Check with `gpiodetect`.
+
+## GPIO configuration
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `GPIO_PIN` | `17` | BCM line offset (2-27) |
+| `GPIO_CHIP` | `gpiochip0` | GPIO chip name under `/dev` |
+| `GPIO_GID` | `986` | numeric group id of `gpio` on the Pi (`getent group gpio`); the container is unprivileged and gets only this group and the single device node |
+| `PI_BIND_IP` | `192.168.2.167` | LAN address the port is published on |
+| `GPIO_BACKEND` | `gpio` | `mock` only for development without hardware: no output, the page says so |
+
+The container drops all capabilities, has a read-only root file system, `no-new-privileges`, memory and process limits and is not privileged. The output is LOW at start, between messages, after cancellation, on shutdown and on any error (an I/O failure marks the service not ready and the container restarts).
+
+## Security
+
+- The page and `GET /api/morse/health` (only `{"ready": true}`) are public. **`status`, `send` and `stop` require `Authorization: Bearer <token>`**; failures are answered after a short delay.
+- The token is a random 40 character string stored only on the Pi in `/opt/rpi-infra/morse/token` (mode 0400, readable by the container user) and mounted as a Docker secret file. It is never committed, never in the image or environment. Read it with `ssh pi@192.168.2.167 sudo cat /opt/rpi-infra/morse/token` and type it into the transmit page; "Megjegyzés ezen az eszközön" stores it in that browser only if ticked. Rotate: write a new value, `chown 10001:10001`, `chmod 0400`, restart the container.
+- The Pi application port is published on the Pi's LAN address only and the router does not forward it. The microphone needs HTTPS, which Cloudflare provides in front of the NAS proxy; those settings are unchanged.
+- Request bodies are limited (4 KiB, 120 characters, 64 queued messages); no CORS is enabled.
+- Residual risk: anyone holding the token can key the output. Use the physical isolation described above.
+
+## Running and testing
+
+Tests (no hardware needed, GPIO is mocked):
 
 ```bash
-node tests/auto.test.js
+node tests/auto.test.js          # decoder regression
+node tests/syntax.test.js        # inline JavaScript compiles
+cd pi-transmitter && python3 -m unittest -v test_transmitter test_web_server
 ```
 
-## Deployment
+The Python tests cover the queue, cancellation, timing with a fake line, concurrent submitters, API authentication, validation and the parity of the browser and server code tables.
 
-Changes pushed to the `main` branch are automatically deployed to [morse.ivanszky.hu](https://morse.ivanszky.hu) by the [deployment workflow](.github/workflows/deploy.yml).
+Local run without hardware: `GPIO_BACKEND=mock MORSE_TOKEN=<32+ chars> WEB_ROOT=<dir with index.html> BIND_HOST=127.0.0.1 python3 pi-transmitter/web_server.py` (from `pi-transmitter/`).
 
-The workflow deploys `index.html`, the app manifest and icons, and `docs/assets/viewer.html` (served at `/viewer.html`). The Dockerfile and Compose configuration are provided for local hosting.
+## Deployment on the Raspberry Pi
+
+One time setup on the Pi (already done on the production Pi):
+
+```bash
+sudo install -d /opt/rpi-infra/morse
+# non-secret settings
+printf 'PI_BIND_IP=192.168.2.167\nGPIO_PIN=17\nGPIO_CHIP=gpiochip0\nGPIO_GID=986\n' | sudo tee /opt/rpi-infra/morse/morse.env
+# secret token, never printed
+head -c 36 /dev/urandom | base64 | tr -d '=+/\n' | head -c 40 | sudo tee /opt/rpi-infra/morse/token >/dev/null
+sudo chown 10001:10001 /opt/rpi-infra/morse/token && sudo chmod 0400 /opt/rpi-infra/morse/token
+```
+
+Manual deploy from a checkout: `docker compose -p morse --env-file /opt/rpi-infra/morse/morse.env -f compose.pi.yaml up -d --build`. Check with `docker ps` (status `healthy`), `curl http://192.168.2.167:8080/api/morse/health` and `gpioinfo -c gpiochip0 | grep GPIO17` (should show `output consumer="morse"`).
+
+### Portainer
+
+The Pi is Portainer environment 4 (`Raspberry Pi 4`, Agent on `192.168.2.167:9001`), so the `morse` container and its health, logs and restarts are visible in Portainer. The container is created by the deploy workflow (Docker Compose project `morse`); it can be restarted or inspected from Portainer, but change the configuration through the repository.
+
+### Reverse proxy on the NAS
+
+`webhosting/nginx/conf.d/morse-domain.conf` proxies `morse.ivanszky.hu` to `http://192.168.2.167:8080` and keeps the Cloudflare tunnel, HTTPS redirect and `no-cache` behaviour. The tunnel ingress itself is unchanged.
+
+## CI/CD
+
+[`.github/workflows/ci-deploy.yml`](.github/workflows/ci-deploy.yml):
+
+1. **test** (GitHub-hosted runner, on every push and pull request): decoder tests, JavaScript syntax check, Python tests, Docker Compose validation and an image build.
+2. **deploy** (only pushes to `main`, only after **test** passed): runs on a self-hosted runner container on the Pi (labels `rpi4`, `morse`). The runner connects out to GitHub, so the Pi accepts no inbound connection from the Internet. It builds the arm64 image on the Pi, keeps the previous image as `morse-lab:previous`, starts the new container, waits for `healthy`, then verifies the health endpoint, the served page and that unauthenticated `send` returns 401. If any step fails, the previous image is restored.
+
+The runner is defined in `/opt/rpi-infra/github-runner-morse/compose.yaml` on the Pi (not in this repository). It mounts the Docker socket, which is equivalent to root on the Pi: keep the repository private and the deploy job restricted to `main`.
+
+## Troubleshooting and rollback
+
+| Symptom | Check |
+| --- | --- |
+| Adás shows "Hibás hozzáférési kulcs" | wrong token; read `/opt/rpi-infra/morse/token` on the Pi |
+| "A Pi adó nem elérhető" | `docker ps` on the Pi, `docker logs morse`, then `curl http://192.168.2.167:8080/api/morse/health` from the NAS |
+| Container restarts with a GPIO error | another process holds GPIO17 (`gpioinfo -c gpiochip0 | grep GPIO17`); wrong `GPIO_GID` or `GPIO_CHIP` |
+| 502 on morse.ivanszky.hu | Pi down or container unhealthy; roll the proxy back (below) |
+| Pi IP changed | update `PI_BIND_IP` in `morse.env` and the upstream in the NAS vhost |
+
+Roll back the application: `git revert` the bad commit on `main` (the workflow redeploys), or on the Pi `docker tag morse-lab:previous morse-lab:local && docker compose -p morse --env-file /opt/rpi-infra/morse/morse.env -f compose.pi.yaml up -d --no-build --force-recreate`.
+
+Roll back the proxy to the static NAS copy: the previous vhost is kept on the NAS as `/volume1/docker/webhosting/nginx/conf.d/morse-domain.conf.static-backup` (outside `*.conf` loading, rename to `morse-domain.conf`, reload nginx); the static files stay in `/volume1/docker/webhosting/sites/morse`.
+
+Physical verification is not covered by software tests: measure GPIO17 (pin 11) with a multimeter or oscilloscope or an LED with resistor while sending `SOS`; the dot should last the configured unit.
 
 ## Project structure
 
 ```text
 .
-├── index.html              # Browser-based Morse decoder
-├── Dockerfile              # Local container image
-├── compose.yaml            # Docker Compose configuration
-├── docs/assets/            # Hardware drawing, STL model and component data
-├── tests/
-│   └── auto.test.js        # Automatic recognition tests
+├── index.html                  # Decoder and transmit page
+├── compose.pi.yaml             # Raspberry Pi deployment (one container)
+├── pi-transmitter/
+│   ├── web_server.py           # Static files, authenticated API, queue worker, libgpiod
+│   ├── transmitter.py          # Morse table and timing (+ optional headless keyboard sender)
+│   ├── Dockerfile.web          # arm64 image
+│   └── test_*.py               # Python tests
+├── docs/assets/                # Hardware drawing, STL model, 3D viewer
+├── tests/                      # Decoder regression and JavaScript syntax tests
 └── .github/workflows/
-    └── deploy.yml          # Deployment workflow
+    └── ci-deploy.yml           # Tests, deploy to the Pi, health check, rollback
 ```
 
 ## Roadmap
@@ -129,7 +236,8 @@ The workflow deploys `index.html`, the app manifest and icons, and `docs/assets/
 - [x] Physical Boffin Morse transmitter
 - [x] Browser-based microphone decoder
 - [x] Audio file support and automatic recognition
-- [x] Local Docker deployment
+- [x] Docker deployment on the Raspberry Pi
+- [x] Transmit mode with GPIO output and queue
 - [x] Include digital assembly diagram
 - [x] Include GitHub-viewable 3D model and structured hardware data
 - [ ] Include original build photographs

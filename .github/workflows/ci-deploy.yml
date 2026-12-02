@@ -1,0 +1,88 @@
+name: Test and deploy Morse to the Raspberry Pi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Decoder regression tests
+        run: node tests/auto.test.js
+      - name: JavaScript syntax check (page and 3D viewer)
+        run: node tests/syntax.test.js
+      - name: Python tests (queue, cancellation, timing with mocked GPIO, API authentication)
+        run: cd pi-transmitter && python3 -m unittest -v test_transmitter test_web_server
+      - name: Docker Compose validation
+        run: |
+          printf 'PI_BIND_IP=192.168.2.167\n' > /tmp/ci.env
+          printf 'x%.0s' $(seq 1 32) > /tmp/ci-token
+          MORSE_TOKEN_FILE=/tmp/ci-token docker compose --env-file /tmp/ci.env -f compose.pi.yaml config -q
+      - name: Docker image builds
+        run: docker build -f pi-transmitter/Dockerfile.web -t morse-lab:ci .
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Runner container on the Pi (outbound connection only; no inbound Internet access to the Pi).
+    runs-on: [self-hosted, rpi4, morse]
+    concurrency:
+      group: morse-pi-deploy
+      cancel-in-progress: false
+    env:
+      COMPOSE: docker compose -p morse --env-file /opt/rpi-infra/morse/morse.env -f compose.pi.yaml
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the architecture and the Pi configuration
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test -r /opt/rpi-infra/morse/morse.env
+          $COMPOSE config -q
+
+      - name: Build the new image (the running container is untouched until this succeeds)
+        run: |
+          set -euo pipefail
+          if docker image inspect morse-lab:local >/dev/null 2>&1; then docker tag morse-lab:local morse-lab:previous; fi
+          $COMPOSE build
+
+      - name: Start the new container and wait for it to be healthy
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d --no-build --remove-orphans
+          state=missing
+          for i in $(seq 1 30); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' morse 2>/dev/null || echo missing)
+            [ "$state" = healthy ] && exit 0
+            sleep 3
+          done
+          echo "container is $state"; docker logs --tail 40 morse || true
+          exit 1
+
+      - name: Verify the live service
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 10 http://192.168.2.167:8080/api/morse/health | grep -q '"ready": true'
+          curl -fsS --max-time 10 http://192.168.2.167:8080/ | cmp - index.html
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' -d '{"message":"E"}' http://192.168.2.167:8080/api/morse/send)
+          test "$code" = 401
+
+      - name: Roll back to the previous image when the update failed
+        if: failure()
+        run: |
+          if docker image inspect morse-lab:previous >/dev/null 2>&1; then
+            docker tag morse-lab:previous morse-lab:local
+            $COMPOSE up -d --no-build --force-recreate
+            echo "Rolled back to the previous image"
+          fi
