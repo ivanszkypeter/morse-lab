@@ -1,0 +1,14 @@
+services:
+  transmitter:
+    build: .
+    restart: unless-stopped
+    devices:
+      - ${GPIO_DEVICE:-/dev/gpiochip0}:/dev/gpiochip0
+      - ${KEYBOARD_DEVICE:?Set KEYBOARD_DEVICE to a dedicated keyboard event device}:/dev/input/morse-keyboard:r
+    environment:
+      GPIO_PIN: "${GPIO_PIN:-17}"
+      MORSE_UNIT_MS: "${MORSE_UNIT_MS:-150}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
