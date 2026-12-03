@@ -103,6 +103,18 @@ The page has two clearly separated modes, switched with the two big buttons belo
 
 Timing is standard: dot 1 unit, dash 3, gap between symbols 1, between letters 3 and between words 7.
 
+## Screenshots
+
+Taken in headless Chromium against the app with the mock GPIO backend (hence "TESZT, nincs hardver" in the status line).
+
+| Vétel (receive), desktop | Adás (transmit), desktop |
+|---|---|
+| ![Receive mode on desktop](docs/screenshots/desktop-receive.png) | ![Transmit mode on desktop](docs/screenshots/desktop-transmit.png) |
+
+| Vétel (receive), phone | Adás (transmit), phone |
+|---|---|
+| <img src="docs/screenshots/phone-receive.png" width="280" alt="Receive mode on phone"> | <img src="docs/screenshots/phone-transmit.png" width="280" alt="Transmit mode on phone"> |
+
 ## Architecture
 
 ```mermaid
