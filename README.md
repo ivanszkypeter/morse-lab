@@ -105,11 +105,7 @@ Timing is standard: dot 1 unit, dash 3, gap between symbols 1, between letters 3
 
 ## Screenshots
 
-Taken in headless Chromium against the app with the mock GPIO backend (hence "TESZT, nincs hardver" in the status line).
-
-| Vétel (receive), desktop | Adás (transmit), desktop |
-|---|---|
-| ![Receive mode on desktop](docs/screenshots/desktop-receive.png) | ![Transmit mode on desktop](docs/screenshots/desktop-transmit.png) |
+Phone view, taken in headless Chromium against the app with the mock GPIO backend (hence "TESZT, nincs hardver" in the status line).
 
 | Vétel (receive), phone | Adás (transmit), phone |
 |---|---|
