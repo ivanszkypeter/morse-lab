@@ -26,7 +26,7 @@ jobs:
       - name: Docker Compose validation
         run: |
           printf 'PI_BIND_IP=192.168.2.167\n' > /tmp/ci.env
-          printf 'x%.0s' $(seq 1 32) > /tmp/ci-token
+          printf 'T3ST9' > /tmp/ci-token
           MORSE_TOKEN_FILE=/tmp/ci-token docker compose --env-file /tmp/ci.env -f compose.pi.yaml config -q
       - name: Docker image builds
         run: docker build -f pi-transmitter/Dockerfile.web -t morse-lab:ci .

@@ -18,23 +18,20 @@ Press the physical telegraph button briefly to transmit a dot, or hold it longer
 
 For example, `... --- ...` means **SOS**.
 
-## Hardware: Boffin #347 — Telegraph
+## Hardware: Boffin 500 transmitter
 
-The transmitter is based on the Boffin / Elenco Snap Circuits Telegraph project #347. A transistor oscillator generates an audible tone through the speaker whenever the push button is pressed.
+The existing Boffin 500 oscillator uses NPN transistor Q2 and its speaker. PNP transistor Q1 lets GPIO17 switch the oscillator electronically. The manual S2 button remains independent, and diode D3 prevents reverse feeding from the 5 V circuit.
 
-| Component | Identifier | Quantity |
-| --- | --- | ---: |
-| 100 kΩ resistor | R5 | 1 |
-| 0.02 µF capacitor | C1 | 1 |
-| 0.1 µF capacitor | C2 | 1 |
-| NPN transistor | Q2 | 1 |
-| Transformer | T1 | 1 |
-| Speaker | SP | 1 |
-| Momentary push button | S2 | 1 |
-| Two-cell battery holder | B1 | 2 |
-| Snap conductors and base grid | — | As required |
+| Component | Identifier | Function |
+| --- | --- | --- |
+| PNP transistor | Q1 | GPIO-controlled electronic switch |
+| NPN transistor | Q2 | Existing audio oscillator |
+| Diode | D3 | Prevents reverse feeding from the 5 V supply |
+| Momentary push button | S2 | Manual operation remains available |
+| R2, 1 kΩ | R2 | GPIO17-to-Q1 base resistor |
+| R4, 10 kΩ | R4 | Pull-up to 3.3 V; keeps Q1 off while idle |
 
-See the [original manufacturer instructions, project #347](https://www.elenco.com/wp-content/uploads/2017/10/UC50-2.pdf#page=22) for the assembly.
+The existing physical circuit is already assembled; the software adds no parts and does not change the board wiring.
 
 ### Assembly layout
 
@@ -96,7 +93,7 @@ The page has two clearly separated modes, switched with the two big buttons belo
 
 - Type in the message box on any computer, phone or tablet, or on a **physical keyboard connected to the Pi** (open the page in the Pi's browser; only keystrokes inside the message box are used, nothing system-wide is captured).
 - **Immediate mode** sends every typed character at once; **Küldés** sends the whole message. Messages are queued and shown with the current character highlighted.
-- **Leállítás** stops the transmission at once, empties the queue and forces the output LOW.
+- **Leállítás** stops the transmission at once, empties the queue and returns GPIO17 HIGH (sound off).
 - Speed is adjustable (dot length 50-500 ms, default 150 ms, shown as words per minute) and a live Morse preview shows what will be sent.
 - Hungarian accents are normalized (`á`→`A`, `ő`→`O`, `ű`→`U`); characters without a Morse code are dropped. Letters, digits and ITU punctuation are supported.
 - The connection panel shows whether the GPIO line is claimed (`GPIO kész`), the pin and chip, and whether it is sending.
@@ -120,7 +117,7 @@ flowchart LR
     N -->|HTTP, LAN| P[Raspberry Pi 4: container morse :8080]
     P --> W[web_server.py: page + API + queue worker]
     W -->|libgpiod| G[GPIO17 pin 11]
-    G -->|isolated interface| B[Boffin telegraph button S2]
+    G -->|Q1 PNP active-low switch| B[Boffin 500 oscillator]
     GH[GitHub Actions] -->|tests on GitHub runner| T[test job]
     T -->|deploy job| R[Runner container on the Pi, outbound only]
     R -->|docker compose build + up| P
@@ -131,12 +128,17 @@ The whole application, page and GPIO API, is one container on the Raspberry Pi. 
 
 ## Hardware connection
 
-| Signal | Raspberry Pi header |
+| Wire | Raspberry Pi pin | Circuit connection |
 | --- | --- |
-| Morse output, active high 3.3 V | BCM **GPIO17**, physical **pin 11** |
-| Ground | physical **pin 6** |
+| Wire | Raspberry Pi pin | Circuit connection |
+| --- | --- | --- |
+| Red | 5 V | Audio oscillator power |
+| Black | GND | Common ground |
+| White | 3.3 V, physical pin 1 | Q1 emitter |
+| Yellow | 3.3 V | R4 10 kΩ pull-up |
+| Green | BCM GPIO17, physical pin 11 | Q1 base through R2 1 kΩ |
 
-Do not connect the battery-powered Boffin circuit directly to the GPIO. Use an isolated interface across the push button S2, for example an optocoupler (LED side from GPIO17 through a series resistor of about 330 Ω to ground, transistor side in place of the button), or a small relay or MOSFET module rated for 3.3 V logic. The GPIO can supply only a few milliamps and is not 5 V tolerant.
+GPIO17 uses **active-low logic**: LOW turns Q1 on and sounds the oscillator; HIGH turns it off. D3 prevents reverse feeding from the oscillator's 5 V circuit. S2 works independently. The green wire must go through R2 as shown; do not connect 5 V to a Pi GPIO pin.
 
 The header GPIO controller on a Raspberry Pi 4 is `gpiochip0` (`pinctrl-bcm2711`, 58 lines; `gpiochip1` is the small firmware expander; on Raspberry Pi OS trixie `/dev/gpiochip4` is a compatibility symlink to `gpiochip0`). Check with `gpiodetect`.
 
@@ -150,15 +152,17 @@ The header GPIO controller on a Raspberry Pi 4 is `gpiochip0` (`pinctrl-bcm2711`
 | `PI_BIND_IP` | `192.168.2.167` | LAN address the port is published on |
 | `GPIO_BACKEND` | `gpio` | `mock` only for development without hardware: no output, the page says so |
 
-The container drops all capabilities, has a read-only root file system, `no-new-privileges`, memory and process limits and is not privileged. The output is LOW at start, between messages, after cancellation, on shutdown and on any error (an I/O failure marks the service not ready and the container restarts).
+The container drops all capabilities, has a read-only root file system, `no-new-privileges`, memory and process limits and is not privileged. GPIO17 is initialized physically HIGH, goes LOW only for Morse marks, then returns HIGH between messages, after cancellation, on shutdown and on errors. An I/O failure marks the service not ready and the container restarts.
+
+R4's pull-up keeps Q1 off when GPIO17 is released. The physical S2 button remains independent.
 
 ## Security
 
 - The page and `GET /api/morse/health` (only `{"ready": true}`) are public. **`status`, `send` and `stop` require `Authorization: Bearer <token>`**; failures are answered after a short delay.
-- The token is a random 40 character string stored only on the Pi in `/opt/rpi-infra/morse/token` (mode 0400, readable by the container user) and mounted as a Docker secret file. It is never committed, never in the image or environment. Read it with `ssh pi@192.168.2.167 sudo cat /opt/rpi-infra/morse/token` and type it into the transmit page; "Megjegyzés ezen az eszközön" stores it in that browser only if ticked. Rotate: write a new value, `chown 10001:10001`, `chmod 0400`, restart the container.
+- The five-character access key is stored only on the Pi in `/opt/rpi-infra/morse/token` (mode 0400, readable by the container user) and mounted as a Docker secret file. It is never committed, never in the image or environment. Authentication ignores letter case. The API limits failed attempts to 10 per source IP per minute. Anyone who knows the key can send and stop Morse, so keep it private. "Megjegyzés ezen az eszközön" stores it in that browser only if ticked.
 - The Pi application port is published on the Pi's LAN address only and the router does not forward it. The microphone needs HTTPS, which Cloudflare provides in front of the NAS proxy; those settings are unchanged.
 - Request bodies are limited (4 KiB, 120 characters, 64 queued messages); no CORS is enabled.
-- Residual risk: anyone holding the token can key the output. Use the physical isolation described above.
+- Anyone holding the token can key the output. The Boffin's manual S2 button remains independent of software.
 
 ## Running and testing
 
@@ -172,7 +176,7 @@ cd pi-transmitter && python3 -m unittest -v test_transmitter test_web_server
 
 The Python tests cover the queue, cancellation, timing with a fake line, concurrent submitters, API authentication, validation and the parity of the browser and server code tables.
 
-Local run without hardware: `GPIO_BACKEND=mock MORSE_TOKEN=<32+ chars> WEB_ROOT=<dir with index.html> BIND_HOST=127.0.0.1 python3 pi-transmitter/web_server.py` (from `pi-transmitter/`).
+Local run without hardware: `GPIO_BACKEND=mock MORSE_TOKEN=MORSE WEB_ROOT=<dir with index.html> BIND_HOST=127.0.0.1 python3 pi-transmitter/web_server.py` (from `pi-transmitter/`).
 
 ## Deployment on the Raspberry Pi
 
@@ -182,8 +186,8 @@ One time setup on the Pi (already done on the production Pi):
 sudo install -d /opt/rpi-infra/morse
 # non-secret settings
 printf 'PI_BIND_IP=192.168.2.167\nGPIO_PIN=17\nGPIO_CHIP=gpiochip0\nGPIO_GID=986\n' | sudo tee /opt/rpi-infra/morse/morse.env
-# secret token, never printed
-head -c 36 /dev/urandom | base64 | tr -d '=+/\n' | head -c 40 | sudo tee /opt/rpi-infra/morse/token >/dev/null
+# Five-character access key: write it privately; never print or commit it.
+python3 -c 'import secrets; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; print("".join(secrets.choice(a) for _ in range(5)))' | sudo tee /opt/rpi-infra/morse/token >/dev/null
 sudo chown 10001:10001 /opt/rpi-infra/morse/token && sudo chmod 0400 /opt/rpi-infra/morse/token
 ```
 
@@ -254,4 +258,4 @@ Physical verification is not covered by software tests: measure GPIO17 (pin 11) 
 
 ## Credits
 
-An independent educational project based on Boffin / Elenco Snap Circuits #347, *Telegraph*. Boffin and Snap Circuits are third-party brands. This project is not affiliated with or endorsed by their manufacturers.
+An independent educational project using the Boffin 500 electronics kit. Boffin is a third-party brand. This project is not affiliated with or endorsed by its manufacturer.

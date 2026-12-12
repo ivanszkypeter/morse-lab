@@ -2,7 +2,7 @@
 
 The integrated web transmitter (see the main README) is the primary way to send. This older headless variant is an alternative that reads a dedicated keyboard without a browser. Do not run both on the same GPIO.
 
-Optional companion to the existing browser audio decoder. A dedicated USB or Bluetooth keyboard sends A–Z, 0–9 and spaces as Morse pulses on BCM GPIO17 (physical pin 11). GND is physical pin 6. The output is active high at 3.3 V. Use a suitable isolated interface across the Boffin S2 button; do not connect the battery-powered circuit directly to GPIO.
+Optional companion to the integrated browser adó. A dedicated USB or Bluetooth keyboard sends A–Z, 0–9 and spaces as Morse pulses on BCM GPIO17 (physical pin 11). The existing Q1 PNP switch is active-low: logical sound ON drives GPIO17 LOW; idle drives it HIGH. R4 pulls Q1 off when the GPIO is released. Do not run this headless variant at the same time as the web service.
 
 ## Setup
 

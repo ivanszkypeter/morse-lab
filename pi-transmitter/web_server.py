@@ -136,8 +136,11 @@ class Engine:
 
 
 def handler(engine, token, backend="gpio", info=None):
-    expected = ("Bearer " + token).encode()
+    expected = token.strip().upper().encode()
     info = info or {}
+    failures = collections.defaultdict(collections.deque)
+    failures_lock = threading.Lock()
+    failure_limit, failure_window = 10, 60.0
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "morse"
@@ -157,8 +160,25 @@ def handler(engine, token, backend="gpio", info=None):
             self.wfile.write(data)
 
         def authorized(self):
-            if hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
+            header = self.headers.get("Authorization", "")
+            scheme, _, supplied = header.partition(" ")
+            supplied = supplied.strip().upper() if scheme.lower() == "bearer" else ""
+            peer = self.client_address[0]
+            now = time.monotonic()
+            with failures_lock:
+                attempts = failures[peer]
+                while attempts and now - attempts[0] >= failure_window:
+                    attempts.popleft()
+                blocked = len(attempts) >= failure_limit
+            if blocked:
+                self.reply(429, {"error": "Túl sok hibás próbálkozás; várj egy percet."})
+                return False
+            if hmac.compare_digest(supplied.encode(), expected):
+                with failures_lock:
+                    failures.pop(peer, None)
                 return True
+            with failures_lock:
+                failures[peer].append(now)
             time.sleep(0.3)  # slows down guessing without blocking other requests
             self.reply(401, {"error": "Hibás hozzáférési kulcs"})
             return False
@@ -227,12 +247,13 @@ def make_server(engine, token, host="0.0.0.0", port=8080, backend="gpio", info=N
 
 
 def open_gpio(chip, pin):
-    """Claim one output line (libgpiod v2) driven LOW. Returns (write, close)."""
+    """Claim one active-low output (libgpiod v2); logical ON drives the pin LOW."""
     import gpiod
     from gpiod.line import Direction, Value
     path = chip if chip.startswith("/") else "/dev/" + chip
     request = gpiod.request_lines(path, consumer="morse", config={
-        pin: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
+        pin: gpiod.LineSettings(direction=Direction.OUTPUT, active_low=True,
+                                output_value=Value.INACTIVE)})
 
     def write(level):
         request.set_value(pin, Value.ACTIVE if level else Value.INACTIVE)
@@ -249,8 +270,9 @@ def read_token():
     token = os.environ.get("MORSE_TOKEN")
     if not token and os.environ.get("MORSE_TOKEN_FILE"):
         token = Path(os.environ["MORSE_TOKEN_FILE"]).read_text().strip()
-    if not token or len(token) < 24:
-        raise SystemExit("MORSE_TOKEN (or MORSE_TOKEN_FILE) must hold at least 24 characters")
+    token = token.strip().upper() if token else ""
+    if not re.fullmatch(r"[A-Z0-9]{5}", token):
+        raise SystemExit("MORSE_TOKEN (or MORSE_TOKEN_FILE) must hold exactly 5 letters or digits")
     return token
 
 

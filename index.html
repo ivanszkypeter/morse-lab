@@ -121,7 +121,7 @@ body.tx .txp{display:block}
 </nav>
 <section id="txPanel" class="txp" role="tabpanel" aria-label="Adás">
 <div class="conn"><span id="txLamp"></span><div><b id="txConn">Kapcsolat ellenőrzése…</b><br><small id="txConnSub"></small></div></div>
-<label for="txToken">Hozzáférési kulcs</label><input id="txToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="txToken">Hozzáférési kulcs (5 karakter)</label><input id="txToken" type="text" inputmode="latin" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Például: ABCDE">
 <label class="auto"><input id="txRemember" type="checkbox"> Megjegyzés ezen az eszközön</label>
 <label for="txMessage">Üzenet</label><textarea id="txMessage" maxlength="120" rows="3" placeholder="Írd ide az üzenetet…" autocapitalize="characters" autocomplete="off" spellcheck="false"></textarea>
 <label class="auto"><input id="txLive" type="checkbox"> Azonnali adás: minden leütött betű rögtön megy</label>
@@ -145,7 +145,7 @@ const alphabet={};for(let i=0;i<table.length;i+=2)alphabet[table[i]]=table[i+1];
 const normalize=s=>s.toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split("").filter(c=>alphabet[c]||c===" ").join("").replace(/ {2,}/g," ");
 const KEY="morseTxToken",REM="morseTxRemember";
 let connected=false,chain=Promise.resolve(),timer=0,prev="",busy=false;
-const token=()=>el("txToken").value.trim();
+const token=()=>el("txToken").value.trim().toUpperCase();
 function conn(kind,text,sub){el("txLamp").className=kind||"";el("txConn").textContent=text;el("txConnSub").textContent=sub||"";}
 async function api(path,data){const headers={"Content-Type":"application/json"};if(token())headers.Authorization="Bearer "+token();
  let response;try{response=await fetch("/api/morse/"+path,{method:data===undefined?"GET":"POST",headers,body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});}catch{throw Object.assign(Error("A Pi nem érhető el"),{offline:true});}
@@ -166,7 +166,7 @@ function render(s){connected=s.ready===true;
 async function refresh(){if(busy)return;busy=true;try{
   if(!token()){try{const h=await api("health");connected=false;conn(h.ready?"ok":"bad",h.ready?"Pi GPIO-adó elérhető":"GPIO-adó nem kész","Add meg a hozzáférési kulcsot a küldéshez.");}catch(e){connected=false;conn("bad","A Pi adó nem elérhető",e.message);}renderNow(null);buttons();return;}
   render(await api("status"));
- }catch(e){connected=false;renderNow(null);conn("bad",e.status===401?"Hibás hozzáférési kulcs":"Nincs kapcsolat",e.message);buttons();}finally{busy=false;}}
+ }catch(e){connected=false;renderNow(null);if(e.status===401){el("txToken").value="";localStorage.removeItem(KEY);localStorage.removeItem(REM);el("txRemember").checked=false;}conn("bad",e.status===401?"Hibás hozzáférési kulcs":e.status===429?"Túl sok próbálkozás":"Nincs kapcsolat",e.message);buttons();}finally{busy=false;}}
 function poll(){clearTimeout(timer);if(!document.body.classList.contains("tx")||document.hidden)return;refresh().finally(()=>{timer=setTimeout(poll,connected&&el("txLamp").className==="on"?250:700);});}
 function send(message){if(!message||!connected)return;const unit=Number(el("txUnit").value);chain=chain.then(async()=>{try{await api("send",{message,unit_ms:unit});}catch(e){conn("bad",e.status===429?"A sor megtelt":"Küldési hiba",e.message);}poll();});}
 function stopAll(){el("txLive").checked=false;chain=chain.then(async()=>{try{await api("stop",{});}catch(e){conn("bad","Leállítási hiba",e.message);}poll();});}
@@ -180,13 +180,14 @@ el("txSend").onclick=()=>{const m=normalize(el("txMessage").value).trim();if(!m)
 el("txStop").onclick=stopAll;
 el("txUnit").oninput=unitText;
 el("txToken").addEventListener("change",()=>{if(el("txRemember").checked)localStorage.setItem(KEY,token());poll();});
+el("txToken").addEventListener("input",()=>{el("txToken").value=token();});
 el("txRemember").onchange=()=>{if(el("txRemember").checked){localStorage.setItem(REM,"1");localStorage.setItem(KEY,token());}else{localStorage.removeItem(REM);localStorage.removeItem(KEY);}};
 function mode(m){const tx=m==="tx";document.body.classList.toggle("tx",tx);el("tabRx").setAttribute("aria-selected",String(!tx));el("tabTx").setAttribute("aria-selected",String(tx));
  try{history.replaceState(null,"",tx?"#adas":"#vetel");}catch{}if(tx){poll();if(!matchMedia("(pointer:coarse)").matches)el("txMessage").focus();}else{clearTimeout(timer);el("txLive").checked=false;}}
 el("tabRx").onclick=()=>mode("rx");el("tabTx").onclick=()=>mode("tx");
 window.addEventListener("hashchange",()=>mode(location.hash==="#adas"?"tx":"rx"));
 document.addEventListener("visibilitychange",poll);
-try{if(localStorage.getItem(REM)==="1"){el("txRemember").checked=true;el("txToken").value=localStorage.getItem(KEY)||"";}}catch{}
+try{if(localStorage.getItem(REM)==="1"){const saved=localStorage.getItem(KEY)||"";if(/^[a-z0-9]{5}$/i.test(saved)){el("txRemember").checked=true;el("txToken").value=saved.toUpperCase();}else{localStorage.removeItem(KEY);localStorage.removeItem(REM);}}}catch{}
 unitText();preview();mode(location.hash==="#adas"?"tx":"rx");
 })();
 </script><script>

@@ -26,6 +26,10 @@ def pulses(char):
         result.append((0, 3))
     return result
 
+def gpio_level(level):
+    """Map logical sound state to the active-low Q1 switch's physical level."""
+    return 0 if level else 1
+
 def main():
     import evdev
     import lgpio
@@ -41,7 +45,7 @@ def main():
     signal.signal(signal.SIGINT, shutdown)
     chip = lgpio.gpiochip_open(0)
     try:
-        lgpio.gpio_claim_output(chip, pin, 0)
+        lgpio.gpio_claim_output(chip, pin, gpio_level(0))
         def send():
             try:
                 while not stop.is_set():
@@ -50,12 +54,12 @@ def main():
                     except queue.Empty:
                         continue
                     for level, duration in pulses(char):
-                        lgpio.gpio_write(chip, pin, level)
+                        lgpio.gpio_write(chip, pin, gpio_level(level))
                         if stop.wait(duration * unit):
                             break
             finally:
                 stop.set()
-                lgpio.gpio_write(chip, pin, 0)
+                lgpio.gpio_write(chip, pin, gpio_level(0))
         worker = threading.Thread(target=send)
         worker.start()
         try:

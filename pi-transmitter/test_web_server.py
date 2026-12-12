@@ -8,7 +8,7 @@ import web_server
 from web_server import Engine, QueueFull, make_server, normalize
 from transmitter import pulses
 
-TOKEN = "t" * 32
+TOKEN = "T3ST9"
 UNIT = 0.04
 
 
@@ -251,10 +251,14 @@ class ApiTest(unittest.TestCase):
 
     def test_status_requires_token(self):
         self.assertEqual(self.call("GET", "/api/morse/status", token=None)[0], 401)
-        self.assertEqual(self.call("GET", "/api/morse/status", token="x" * 32)[0], 401)
+        self.assertEqual(self.call("GET", "/api/morse/status", token="WRONG")[0], 401)
         status, body = self.call("GET", "/api/morse/status")
         self.assertEqual(status, 200)
         self.assertEqual((body["pin"], body["chip"], body["backend"]), (17, "gpiochip0", "mock"))
+
+    def test_access_key_is_case_insensitive(self):
+        status, _ = self.call("GET", "/api/morse/status", token=TOKEN.lower())
+        self.assertEqual(status, 200)
 
     def test_send_and_stop_require_token(self):
         for path in ("/api/morse/send", "/api/morse/stop", "/api/morse/other"):
@@ -307,6 +311,59 @@ class UiParityTest(unittest.TestCase):
         self.assertIsNotNone(match, "transmit table not found in index.html")
         items = match.group(1).replace('\\"', '"').split(" ")
         self.assertEqual(dict(zip(items[0::2], items[1::2])), CODES)
+
+
+class TokenConfigTest(unittest.TestCase):
+    def test_read_token_requires_five_alphanumeric_characters(self):
+        from unittest.mock import patch
+        for value in ("ABCDE", "abcde", "A2B3C"):
+            with self.subTest(value=value), patch.dict("os.environ", {"MORSE_TOKEN": value}, clear=True):
+                self.assertEqual(web_server.read_token(), value.upper())
+        for value in ("", "ABCDE1", "AB!DE", "1234"):
+            with self.subTest(value=value), patch.dict("os.environ", {"MORSE_TOKEN": value}, clear=True):
+                with self.assertRaises(SystemExit):
+                    web_server.read_token()
+
+
+class GpioPolarityTest(unittest.TestCase):
+    def test_idle_is_physical_high_and_sound_is_physical_low(self):
+        import sys
+        import types
+        from unittest.mock import patch
+
+        line_module = types.ModuleType("gpiod.line")
+        line_module.Direction = types.SimpleNamespace(OUTPUT="output")
+        line_module.Value = types.SimpleNamespace(ACTIVE="active", INACTIVE="inactive")
+        fake = types.ModuleType("gpiod")
+        fake.__path__ = []
+        calls = {}
+
+        class FakeRequest:
+            def set_value(self, pin, value):
+                calls.setdefault("values", []).append((pin, value))
+            def release(self):
+                calls["released"] = True
+
+        def line_settings(**kwargs):
+            calls["settings"] = kwargs
+            return kwargs
+
+        def request_lines(path, consumer, config):
+            calls.update(path=path, consumer=consumer, config=config)
+            return FakeRequest()
+
+        fake.LineSettings = line_settings
+        fake.request_lines = request_lines
+        with patch.dict(sys.modules, {"gpiod": fake, "gpiod.line": line_module}):
+            write, close = web_server.open_gpio("gpiochip0", 17)
+            write(1)  # Morse mark: logical ON, physical LOW because active_low=True.
+            write(0)  # Idle: logical OFF, physical HIGH.
+            close()
+        settings = calls["config"][17]
+        self.assertTrue(settings["active_low"])
+        self.assertEqual(settings["output_value"], "inactive")
+        self.assertEqual(calls["values"], [(17, "active"), (17, "inactive"), (17, "inactive")])
+        self.assertTrue(calls["released"])
 
 
 if __name__ == "__main__":
