@@ -95,6 +95,7 @@ The page has two clearly separated modes, switched with the two big buttons belo
 - **Immediate mode** sends every typed character at once; **Küldés** sends the whole message. Messages are queued and shown with the current character highlighted.
 - **Leállítás** stops the transmission at once, empties the queue and returns GPIO17 HIGH (sound off).
 - Speed is adjustable (dot length 50-500 ms, default 150 ms, shown as words per minute) and a live Morse preview shows what will be sent.
+- If the access key is empty, the browser plays Morse locally through this device's speaker. Enter the key to transmit through the Raspberry Pi and Boffin circuit. The local mode is useful for checking the microphone receiver with a second device.
 - Hungarian accents are normalized (`á`→`A`, `ő`→`O`, `ű`→`U`); characters without a Morse code are dropped. Letters, digits and ITU punctuation are supported.
 - The connection panel shows whether the GPIO line is claimed (`GPIO kész`), the pin and chip, and whether it is sending.
 

@@ -129,7 +129,7 @@ body.tx .txp{display:block}
 <div class="setting"><label for="txUnit">Sebesség: pont = <b id="txUnitText">150 ms</b></label><input id="txUnit" type="range" min="50" max="500" step="25" value="150"></div>
 <div class="row"><button id="txSend" class="part" style="--c:var(--green)" disabled>Küldés</button><button id="txStop" class="part" style="--c:var(--red)" disabled>Leállítás</button></div>
 <div id="txNow" aria-live="polite">Nincs folyamatban lévő adás.</div>
-<p class="hint">Fizikai billentyűzet: kattints az üzenetmezőbe, és gépelj (a Pi-hez kötött billentyűzet is a böngészőn át működik, más billentyűket nem figyelünk). Az ékezetes betűk alapbetűként mennek (á→A, ő→O); ismeretlen jelek kimaradnak. Azonnali módban a leütött betű nem vonható vissza; a Leállítás azonnal megszakít és kiüríti a sort. Az adó a fizikai áramkörre csak megfelelő leválasztással kapcsolható.</p>
+<p class="hint">Fizikai billentyűzet: kattints az üzenetmezőbe, és gépelj (a Pi-hez kötött billentyűzet is a böngészőn át működik, más billentyűket nem figyelünk). Kulcs nélkül az adás ezen az eszközön, a böngésző hangszóróján szól; kulccsal a Pi Boffin-adóját vezérli. Az ékezetes betűk alapbetűként mennek (á→A, ő→O); ismeretlen jelek kimaradnak. Azonnali módban a leütött betű nem vonható vissza; a Leállítás azonnal megszakítja az adást és üríti a sort.</p>
 </section>
 <input id="file" type="file" accept="audio/*,.m4a,.wav,.mp3">
 </main>
@@ -145,13 +145,21 @@ const alphabet={};for(let i=0;i<table.length;i+=2)alphabet[table[i]]=table[i+1];
 const normalize=s=>s.toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split("").filter(c=>alphabet[c]||c===" ").join("").replace(/ {2,}/g," ");
 const KEY="morseTxToken",REM="morseTxRemember";
 let connected=false,chain=Promise.resolve(),timer=0,prev="",busy=false;
+let speakerContext=null,speakerNodes=new Set(),speakerNext=0,speakerMessage="";
 const token=()=>el("txToken").value.trim().toUpperCase();
 function conn(kind,text,sub){el("txLamp").className=kind||"";el("txConn").textContent=text;el("txConnSub").textContent=sub||"";}
+function speakerActive(){return !!speakerContext&&speakerNext>speakerContext.currentTime+.01;}
+function renderSpeaker(){const active=speakerActive();el("txLamp").className=active?"on":"ok";el("txNow").textContent=active?"Hangszórón adás: "+speakerMessage:"Nincs folyamatban lévő adás.";buttons();}
+function stopSpeaker(){for(const osc of speakerNodes){try{osc.stop();}catch{}}speakerNodes.clear();speakerNext=speakerContext?.currentTime||0;speakerMessage="";renderSpeaker();}
+function speakerSend(message){const text=normalize(message).trim();if(!text)return;try{if(!speakerContext)speakerContext=new(window.AudioContext||window.webkitAudioContext)();if(speakerContext.state==="suspended")speakerContext.resume();}catch(e){conn("bad","Hangszóró nem indítható",e.message);return;}
+ const ctx=speakerContext,unit=Number(el("txUnit").value)/1000;let at=Math.max(speakerNext,ctx.currentTime+.04);
+ for(const ch of text){if(ch===" "){at+=4*unit;continue;}const code=alphabet[ch];if(!code)continue;for(let i=0;i<code.length;i++){const duration=unit*(code[i]==="."?1:3),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sine";osc.frequency.value=610;gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.2,at+.002);gain.gain.setValueAtTime(.2,at+duration-.002);gain.gain.linearRampToValueAtTime(0,at+duration);osc.connect(gain);gain.connect(ctx.destination);osc.onended=()=>speakerNodes.delete(osc);speakerNodes.add(osc);osc.start(at);osc.stop(at+duration);at+=duration+(i<code.length-1?unit:0);}at+=3*unit;}
+ speakerNext=at;speakerMessage=(speakerMessage+text).slice(-100);renderSpeaker();setTimeout(renderSpeaker,Math.max(0,(speakerNext-ctx.currentTime)*1000+80));}
 async function api(path,data){const headers={"Content-Type":"application/json"};if(token())headers.Authorization="Bearer "+token();
  let response;try{response=await fetch("/api/morse/"+path,{method:data===undefined?"GET":"POST",headers,body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});}catch{throw Object.assign(Error("A Pi nem érhető el"),{offline:true});}
  let result={};try{result=await response.json();}catch{}
  if(!response.ok)throw Object.assign(Error(result.error||"Az adó nem elérhető"),{status:response.status});return result;}
-function buttons(){el("txSend").disabled=!connected;el("txStop").disabled=!token();el("txLive").disabled=!connected;if(!connected)el("txLive").checked=false;}
+function buttons(){const remote=!!token();el("txSend").disabled=remote&&!connected;el("txStop").disabled=remote?!connected:!speakerActive();el("txLive").disabled=remote&&!connected;if(remote&&!connected)el("txLive").checked=false;}
 function renderNow(s){const box=el("txNow");box.textContent="";
  if(!s||!s.current&&!s.queue.length){box.textContent="Nincs folyamatban lévő adás.";return;}
  if(s.current){const c=s.current,t=document.createElement("div");
@@ -164,12 +172,12 @@ function render(s){connected=s.ready===true;
  conn(!connected?"bad":s.level?"on":"ok",connected?"GPIO kész":"GPIO hiba",connected?("BCM GPIO"+s.pin+" · "+s.chip+(s.backend==="mock"?" · TESZT, nincs hardver":"")+" · "+(s.state==="sending"?"ADÁS":"üresjárat")):"Az adó hibát jelzett; a konténer újraindul.");
  el("txLamp").className=!connected?"bad":s.level?"on":"ok";renderNow(s);buttons();}
 async function refresh(){if(busy)return;busy=true;try{
-  if(!token()){try{const h=await api("health");connected=false;conn(h.ready?"ok":"bad",h.ready?"Pi GPIO-adó elérhető":"GPIO-adó nem kész","Add meg a hozzáférési kulcsot a küldéshez.");}catch(e){connected=false;conn("bad","A Pi adó nem elérhető",e.message);}renderNow(null);buttons();return;}
+  if(!token()){connected=false;conn("ok","Helyi hangszórós adás","Kulcs nélkül ezen az eszközön szól.");renderSpeaker();return;}
   render(await api("status"));
  }catch(e){connected=false;renderNow(null);if(e.status===401){el("txToken").value="";localStorage.removeItem(KEY);localStorage.removeItem(REM);el("txRemember").checked=false;}conn("bad",e.status===401?"Hibás hozzáférési kulcs":e.status===429?"Túl sok próbálkozás":"Nincs kapcsolat",e.message);buttons();}finally{busy=false;}}
 function poll(){clearTimeout(timer);if(!document.body.classList.contains("tx")||document.hidden)return;refresh().finally(()=>{timer=setTimeout(poll,connected&&el("txLamp").className==="on"?250:700);});}
-function send(message){if(!message||!connected)return;const unit=Number(el("txUnit").value);chain=chain.then(async()=>{try{await api("send",{message,unit_ms:unit});}catch(e){conn("bad",e.status===429?"A sor megtelt":"Küldési hiba",e.message);}poll();});}
-function stopAll(){el("txLive").checked=false;chain=chain.then(async()=>{try{await api("stop",{});}catch(e){conn("bad","Leállítási hiba",e.message);}poll();});}
+function send(message){if(!message)return;if(!token()){speakerSend(message);return;}if(!connected)return;const unit=Number(el("txUnit").value);chain=chain.then(async()=>{try{await api("send",{message,unit_ms:unit});}catch(e){conn("bad",e.status===429?"A sor megtelt":"Küldési hiba",e.message);}poll();});}
+function stopAll(){el("txLive").checked=false;if(!token()){stopSpeaker();return;}chain=chain.then(async()=>{try{await api("stop",{});}catch(e){conn("bad","Leállítási hiba",e.message);}poll();});}
 function preview(){const t=normalize(el("txMessage").value);el("txPreview").textContent=t?t.split("").map(c=>c===" "?"/":alphabet[c]).join("  "):"A Morse-jelek itt jelennek meg";}
 function unitText(){const u=Number(el("txUnit").value);el("txUnitText").textContent=u+" ms (≈ "+(1200/u).toFixed(1).replace(".",",")+" szó/perc)";}
 function diffSend(){const v=el("txMessage").value;if(el("txLive").checked&&v.length>prev.length&&v.startsWith(prev))send(normalize(v.slice(prev.length)));prev=v;}
@@ -270,7 +278,7 @@ feed(samples){for(const v of samples){this.buf.push(this.highpass(v));if(this.bu
 // A source other than the toy: if nothing was recognised, learn its sound from the last seconds.
 learn(){const total=this.recent.reduce((n,c)=>n+c.length,0),all=new Float32Array(total);let at=0;for(const c of this.recent){all.set(c,at);at+=c.length;}const tones=findSignature(highpass(all));if(!tones||!tones.length||!measure(highpass(all),tones,384))return;this.tones=tones;this.restart();this.feed(all);}
 push(samples){this.recent.push(Float32Array.from(samples));let kept=this.recent.reduce((n,c)=>n+c.length,0);while(kept>8*SR&&this.recent.length>1)kept-=this.recent.shift().length;
-this.feed(samples);this.seen+=samples.length;if(!this.runs.length&&!this.on&&this.seen-this.checked>=2*SR){this.checked=this.seen;this.learn();}return this.result(false);}
+this.feed(samples);this.seen+=samples.length;if(!this.runs.length&&!this.on&&this.seen-this.checked>=.5*SR){this.checked=this.seen;this.learn();}return this.result(false);}
 result(final){const live=this.runs.slice();if(this.count)live.push([this.on,this.count*.005]);
 // The beep still sounding is not a symbol yet.
 if(this.on&&!final)live.pop();const clean=declick(live),unit=liveDot(clean),r=clean.some(x=>x[0])?readRuns(clean,unit,final):{text:'',code:'',last:''};

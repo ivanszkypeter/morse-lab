@@ -62,6 +62,13 @@ for(const [name,o] of [['live, toy speed',{unit:.18,freq:610}],['live, other ton
   const due=1+o.unit*5+Math.max(.5,o.unit*3)+(o.freq===610?1:4);
   const ok=got==='SZIA BALINT'&&firstAt<due;if(!ok){failed++;console.log('FAIL',name,JSON.stringify({got,firstAt,due}));}else console.log('ok  ',name,'first letter at',firstAt.toFixed(2),'s');
 }
+// Learn a non-toy tone quickly enough to catch an SOS sent with 50 ms dots.
+{
+  const tone=(text,{unit,freq})=>{const out=[];let n=0;const add=(u,on)=>{for(let i=0,count=Math.round(u*unit*16000);i<count;i++,n++){let v=.001*rnd()+.005*Math.sin(2*Math.PI*250*n/16000);if(on)for(const[h,a]of[[1,.15],[2,.04],[3,.08]])v+=a*Math.sin(2*Math.PI*freq*h*n/16000);out.push(v);}};add(1,false);text.split(' ').forEach((word,wi)=>{if(wi)add(7,false);[...word].forEach((ch,ci)=>{if(ci)add(3,false);[...morse[ch]].forEach((s,si)=>{if(si)add(1,false);add(s==='-'?3:1,true);});});});add(5,false);return Float32Array.from(out);};
+  const x=tone('SOS',{unit:.05,freq:800}),live=new LiveDecoder();
+  for(let i=0;i<x.length;i+=683)live.push(x.subarray(i,i+683));
+  const got=live.result(true).text.trim();if(got!=='SOS'){failed++;console.log('FAIL fast, unfamiliar tone live SOS',JSON.stringify(got));}else console.log('ok   fast, unfamiliar tone live SOS');
+}
 {
   const live=new LiveDecoder(),x=synth('K',{unit:.18,freq:610,lead:.5});let seen=[];
   for(let i=0;i<x.length;i+=683){const r=live.push(x.subarray(i,i+683));if(r.code&&seen[seen.length-1]!==r.code)seen.push(r.code);}
