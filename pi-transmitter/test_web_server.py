@@ -260,8 +260,8 @@ class ApiTest(unittest.TestCase):
         status, _ = self.call("GET", "/api/morse/status", token=TOKEN.lower())
         self.assertEqual(status, 200)
 
-    def test_send_and_stop_require_token(self):
-        for path in ("/api/morse/send", "/api/morse/stop", "/api/morse/other"):
+    def test_post_requires_token(self):
+        for path in ("/api/morse/send", "/api/morse/stop", "/api/morse/speed", "/api/morse/other"):
             self.assertEqual(self.call("POST", path, {"message": "E"}, token=None)[0], 401, path)
             self.assertEqual(self.call("POST", path, {"message": "E"}, token="wrong")[0], 401, path)
 
@@ -293,6 +293,25 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self.engine.status()["state"] == "idle", 1.5))
         _, body = self.call("GET", "/api/morse/status")
         self.assertEqual((body["state"], body["queue"], body["level"]), ("idle", [], 0))
+
+    def test_speed_change_updates_remaining_characters_and_queued_messages(self):
+        start = len(self.rec.events)
+        self.assertEqual(self.call("POST", "/api/morse/send", {"message": "AE", "unit_ms": 200})[0], 202)
+        self.assertEqual(self.call("POST", "/api/morse/send", {"message": "E", "unit_ms": 500})[0], 202)
+        self.assertTrue(wait_for(lambda: self.engine.status()["level"] == 1))
+        status, body = self.call("POST", "/api/morse/speed", {"unit_ms": 75})
+        self.assertEqual((status, body), (200, {"unit_ms": 75}))
+        self.assertEqual(self.call("GET", "/api/morse/status")[1]["current"]["unit_ms"], 75)
+        self.assertTrue(wait_for(lambda: self.engine.status()["state"] == "idle"))
+        events = self.rec.events[start:]
+        marks = [end[0] - begin[0] for begin, end in zip(events, events[1:]) if begin[1] == 1]
+        self.assertEqual(len(marks), 4)
+        for actual, expected in zip(marks, [0.2, 0.6, 0.075, 0.075]):
+            self.assertAlmostEqual(actual, expected, delta=0.045)
+
+    def test_speed_requires_valid_dot_length(self):
+        for body in ({}, {"unit_ms": 49}, {"unit_ms": 501}, {"unit_ms": "150"}, {"unit_ms": True}):
+            self.assertEqual(self.call("POST", "/api/morse/speed", body)[0], 400, body)
 
     def test_static_and_unknown_paths(self):
         self.assertEqual(self.call("GET", "/nope")[0], 404)

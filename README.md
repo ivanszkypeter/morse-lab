@@ -159,7 +159,7 @@ R4's pull-up keeps Q1 off when GPIO17 is released. The physical S2 button remain
 
 ## Security
 
-- The page and `GET /api/morse/health` (only `{"ready": true}`) are public. **`status`, `send` and `stop` require `Authorization: Bearer <token>`**; failures are answered after a short delay.
+- The page and `GET /api/morse/health` (only `{"ready": true}`) are public. **`status`, `send`, `speed` and `stop` require `Authorization: Bearer <token>`**; failures are answered after a short delay.
 - The five-character access key is stored only on the Pi in `/opt/rpi-infra/morse/token` (mode 0400, readable by the container user) and mounted as a Docker secret file. It is never committed, never in the image or environment. Authentication ignores letter case. The API limits failed attempts to 10 per source IP per minute. Anyone who knows the key can send and stop Morse, so keep it private. "Megjegyzés ezen az eszközön" stores it in that browser only if ticked.
 - The Pi application port is published on the Pi's LAN address only and the router does not forward it. The microphone needs HTTPS, which Cloudflare provides in front of the NAS proxy; those settings are unchanged.
 - Request bodies are limited (4 KiB, 120 characters, 64 queued messages); no CORS is enabled.

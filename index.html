@@ -127,6 +127,7 @@ body.tx .txp{display:block}
 <label class="auto"><input id="txLive" type="checkbox"> Azonnali adás: minden leütött betű rögtön megy</label>
 <div class="screen" id="txPreview" aria-label="Morse előnézet"></div>
 <div class="setting"><label for="txUnit">Sebesség: pont = <b id="txUnitText">150 ms</b></label><input id="txUnit" type="range" min="50" max="500" step="25" value="150"></div>
+<small class="hint">Adás közben az új sebesség a következő betűtől érvényes.</small>
 <div class="row"><button id="txSend" class="part" style="--c:var(--green)" disabled>Küldés</button><button id="txStop" class="part" style="--c:var(--red)" disabled>Leállítás</button></div>
 <div id="txNow" aria-live="polite">Nincs folyamatban lévő adás.</div>
 <p class="hint">Fizikai billentyűzet: kattints az üzenetmezőbe, és gépelj (a Pi-hez kötött billentyűzet is a böngészőn át működik, más billentyűket nem figyelünk). Kulcs nélkül az adás ezen az eszközön, a böngésző hangszóróján szól; kulccsal a Pi Boffin-adóját vezérli. Az ékezetes betűk alapbetűként mennek (á→A, ő→O); ismeretlen jelek kimaradnak. Azonnali módban a leütött betű nem vonható vissza; a Leállítás azonnal megszakítja az adást és üríti a sort.</p>
@@ -145,16 +146,73 @@ const alphabet={};for(let i=0;i<table.length;i+=2)alphabet[table[i]]=table[i+1];
 const normalize=s=>s.toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split("").filter(c=>alphabet[c]||c===" ").join("").replace(/ {2,}/g," ");
 const KEY="morseTxToken",REM="morseTxRemember";
 let connected=false,chain=Promise.resolve(),timer=0,prev="",busy=false;
-let speakerContext=null,speakerNodes=new Set(),speakerNext=0,speakerMessage="";
+let speakerContext=null,speakerCharacters=[],speakerTimer=0,speakerMessage="";
 const token=()=>el("txToken").value.trim().toUpperCase();
 function conn(kind,text,sub){el("txLamp").className=kind||"";el("txConn").textContent=text;el("txConnSub").textContent=sub||"";}
-function speakerActive(){return !!speakerContext&&speakerNext>speakerContext.currentTime+.01;}
+function speakerActive(){return !!speakerContext&&speakerCharacters.at(-1)?.end>speakerContext.currentTime;}
 function renderSpeaker(){const active=speakerActive();el("txLamp").className=active?"on":"ok";el("txNow").textContent=active?"Hangszórón adás: "+speakerMessage:"Nincs folyamatban lévő adás.";buttons();}
-function stopSpeaker(){for(const osc of speakerNodes){try{osc.stop();}catch{}}speakerNodes.clear();speakerNext=speakerContext?.currentTime||0;speakerMessage="";renderSpeaker();}
-function speakerSend(message){const text=normalize(message).trim();if(!text)return;try{if(!speakerContext)speakerContext=new(window.AudioContext||window.webkitAudioContext)();if(speakerContext.state==="suspended")speakerContext.resume();}catch(e){conn("bad","Hangszóró nem indítható",e.message);return;}
- const ctx=speakerContext,unit=Number(el("txUnit").value)/1000;let at=Math.max(speakerNext,ctx.currentTime+.04);
- for(const ch of text){if(ch===" "){at+=4*unit;continue;}const code=alphabet[ch];if(!code)continue;for(let i=0;i<code.length;i++){const duration=unit*(code[i]==="."?1:3),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sine";osc.frequency.value=610;gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.2,at+.002);gain.gain.setValueAtTime(.2,at+duration-.002);gain.gain.linearRampToValueAtTime(0,at+duration);osc.connect(gain);gain.connect(ctx.destination);osc.onended=()=>speakerNodes.delete(osc);speakerNodes.add(osc);osc.start(at);osc.stop(at+duration);at+=duration+(i<code.length-1?unit:0);}at+=3*unit;}
- speakerNext=at;speakerMessage=(speakerMessage+text).slice(-100);renderSpeaker();setTimeout(renderSpeaker,Math.max(0,(speakerNext-ctx.currentTime)*1000+80));}
+function cancelSpeakerCharacters(characters){
+ for(const {nodes} of characters)for(const osc of nodes)osc.stop();
+}
+function stopSpeaker(){
+ clearTimeout(speakerTimer);
+ cancelSpeakerCharacters(speakerCharacters);
+ speakerCharacters=[];
+ speakerMessage="";
+ renderSpeaker();
+}
+function scheduleSpeaker(text,start){
+ const ctx=speakerContext,unit=Number(el("txUnit").value)/1000;
+ let at=start;
+ for(const char of text){
+  const entry={char,start:at,nodes:[]};
+  if(char===" ")at+=4*unit;
+  else{
+   const code=alphabet[char];
+   for(let i=0;i<code.length;i++){
+    const duration=unit*(code[i]==="."?1:3),osc=ctx.createOscillator(),gain=ctx.createGain();
+    osc.type="sine";osc.frequency.value=610;
+    gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.2,at+.002);
+    gain.gain.setValueAtTime(.2,at+duration-.002);gain.gain.linearRampToValueAtTime(0,at+duration);
+    osc.connect(gain);gain.connect(ctx.destination);
+    osc.start(at);osc.stop(at+duration);entry.nodes.push(osc);
+    at+=duration+(i<code.length-1?unit:0);
+   }
+   at+=3*unit;
+  }
+  entry.end=at;
+  speakerCharacters.push(entry);
+ }
+ clearTimeout(speakerTimer);
+ speakerTimer=setTimeout(()=>{
+  if(!speakerActive())speakerCharacters=[];
+  if(!token())renderSpeaker();
+ },Math.max(0,(at-ctx.currentTime)*1000+80));
+}
+function speakerSend(message){
+ const text=normalize(message).trim();if(!text)return;
+ try{
+  if(!speakerContext)speakerContext=new(window.AudioContext||window.webkitAudioContext)();
+  if(speakerContext.state==="suspended")speakerContext.resume();
+ }catch(e){conn("bad","Hangszóró nem indítható",e.message);return;}
+ const now=speakerContext.currentTime;
+ speakerCharacters=speakerCharacters.filter(entry=>entry.end>now);
+ if(!speakerCharacters.length)speakerMessage="";
+ scheduleSpeaker(text,Math.max(speakerCharacters.at(-1)?.end||0,now+.04));
+ speakerMessage=(speakerMessage+text).slice(-100);
+ renderSpeaker();
+}
+function changeSpeakerSpeed(){
+ if(!speakerActive())return;
+ const now=speakerContext.currentTime;
+ const cutoff=now+.01;
+ speakerCharacters=speakerCharacters.filter(entry=>entry.end>now);
+ const next=speakerCharacters.findIndex(entry=>entry.start>=cutoff);
+ if(next<0)return;
+ const pending=speakerCharacters.splice(next);
+ cancelSpeakerCharacters(pending);
+ scheduleSpeaker(pending.map(entry=>entry.char).join(""),pending[0].start);
+}
 async function api(path,data){const headers={"Content-Type":"application/json"};if(token())headers.Authorization="Bearer "+token();
  let response;try{response=await fetch("/api/morse/"+path,{method:data===undefined?"GET":"POST",headers,body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});}catch{throw Object.assign(Error("A Pi nem érhető el"),{offline:true});}
  let result={};try{result=await response.json();}catch{}
@@ -180,6 +238,17 @@ function send(message){if(!message)return;if(!token()){speakerSend(message);retu
 function stopAll(){el("txLive").checked=false;if(!token()){stopSpeaker();return;}chain=chain.then(async()=>{try{await api("stop",{});}catch(e){conn("bad","Leállítási hiba",e.message);}poll();});}
 function preview(){const t=normalize(el("txMessage").value);el("txPreview").textContent=t?t.split("").map(c=>c===" "?"/":alphabet[c]).join("  "):"A Morse-jelek itt jelennek meg";}
 function unitText(){const u=Number(el("txUnit").value);el("txUnitText").textContent=u+" ms (≈ "+(1200/u).toFixed(1).replace(".",",")+" szó/perc)";}
+function changeSpeed(){
+ const key=token();
+ if(!key){changeSpeakerSpeed();return;}
+ if(!connected)return;
+ const unit=Number(el("txUnit").value);
+ chain=chain.then(async()=>{
+  if(token()!==key)return;
+  try{await api("speed",{unit_ms:unit});}
+  catch(e){conn("bad","A sebesség módosítása sikertelen",e.message);}
+ });
+}
 function diffSend(){const v=el("txMessage").value;if(el("txLive").checked&&v.length>prev.length&&v.startsWith(prev))send(normalize(v.slice(prev.length)));prev=v;}
 el("txMessage").addEventListener("input",e=>{preview();if(!e.isComposing)diffSend();});
 el("txMessage").addEventListener("compositionend",()=>{preview();diffSend();});
@@ -187,6 +256,7 @@ el("txLive").onchange=()=>{prev=el("txMessage").value;if(el("txLive").checked)el
 el("txSend").onclick=()=>{const m=normalize(el("txMessage").value).trim();if(!m)return;send(m);el("txMessage").value="";prev="";preview();};
 el("txStop").onclick=stopAll;
 el("txUnit").oninput=unitText;
+el("txUnit").onchange=changeSpeed;
 el("txToken").addEventListener("change",()=>{if(el("txRemember").checked)localStorage.setItem(KEY,token());poll();});
 el("txToken").addEventListener("input",()=>{el("txToken").value=token();});
 el("txRemember").onchange=()=>{if(el("txRemember").checked){localStorage.setItem(REM,"1");localStorage.setItem(KEY,token());}else{localStorage.removeItem(REM);localStorage.removeItem(KEY);}};

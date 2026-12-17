@@ -72,6 +72,16 @@ class Engine:
                 self.current["cancel"].set()
             self.cond.notify_all()
 
+    def set_speed(self, unit):
+        """Use the new dot length for the remaining characters and queued jobs."""
+        with self.cond:
+            if self.closed.is_set() or self.failed.is_set():
+                raise RuntimeError("GPIO unavailable")
+            if self.current is not None:
+                self.current["unit"] = unit
+            for job in self.jobs:
+                job["unit"] = unit
+
     def close(self):
         self.closed.set()
         self.stop()
@@ -96,12 +106,14 @@ class Engine:
     def play(self, job):
         deadline = self.clock()
         for index, char in enumerate(job["text"]):
-            job["index"] = index
+            with self.cond:
+                job["index"] = index
+                unit = job["unit"]
             for level, units in pulses(char):
                 if job["cancel"].is_set():
                     return
                 self.set_level(level)
-                deadline += units * job["unit"]
+                deadline += units * unit
                 if job["cancel"].wait(max(0.0, deadline - self.clock())):
                     return
         job["index"] = len(job["text"])
@@ -209,7 +221,7 @@ def handler(engine, token, backend="gpio", info=None):
         def do_POST(self):
             if not self.authorized():
                 return
-            if self.path not in ("/api/morse/send", "/api/morse/stop"):
+            if self.path not in ("/api/morse/send", "/api/morse/stop", "/api/morse/speed"):
                 return self.reply(404, {"error": "Not found"})
             try:
                 size = int(self.headers.get("Content-Length", "0"))
@@ -221,10 +233,15 @@ def handler(engine, token, backend="gpio", info=None):
                 if self.path.endswith("/stop"):
                     engine.stop()
                     return self.reply(200, {"stopped": True})
+                changing_speed = self.path.endswith("/speed")
+                unit = data.get("unit_ms") if changing_speed else data.get("unit_ms", 150)
+                if type(unit) is not int or not MIN_UNIT_MS <= unit <= MAX_UNIT_MS:
+                    raise ValueError()
+                if changing_speed:
+                    engine.set_speed(unit / 1000)
+                    return self.reply(200, {"unit_ms": unit})
                 message = data.get("message")
-                unit = data.get("unit_ms", 150)
-                if (not isinstance(message, str) or len(message) > MAX_MESSAGE or type(unit) is not int
-                        or not MIN_UNIT_MS <= unit <= MAX_UNIT_MS):
+                if not isinstance(message, str) or len(message) > MAX_MESSAGE:
                     raise ValueError()
                 message = normalize(message)
                 if not message:
